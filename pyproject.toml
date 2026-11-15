@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ue-mesh-to-glb"
+version = "0.1.0"
+description = "Export Unreal Engine Static Meshes to GLB (Unreal -> FBX -> Blender -> GLB) with built-in verification."
+requires-python = ">=3.11"
+dependencies = ["PySide6>=6.5"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7"]
+
+[project.scripts]
+ue-mesh-to-glb = "ue_mesh_to_glb.cli:main"
+
+[project.gui-scripts]
+ue-mesh-to-glb-gui = "ue_mesh_to_glb.ui.main_window:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ue_mesh_to_glb = ["scripts/*.py"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = [
+  "integration: launches UnrealEditor-Cmd or Blender; skipped unless UE_MESH_TO_GLB_INTEGRATION=1",
+]
