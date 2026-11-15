@@ -67,17 +67,39 @@ Each model gets a **Verified** or **Mismatch** result, and any mismatches are li
 
 ## Installation and use
 
-```bash
-pip install -e .
-```
+### 1. Install (once)
 
-Run the windowed app:
+You need Python 3.11 or newer (`python3 --version` to check). From the project folder, create a private Python environment and install the tool into it:
 
 ```bash
-ue-mesh-to-glb-gui
+cd /path/to/ue-mesh-to-glb
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
 ```
 
-Or use the command line (same job, no window):
+On Windows, use `py -m venv .venv` and `.venv\Scripts\pip install -e ".[dev]"`.
+
+This installs PySide6 (the window toolkit) and pytest. Unreal Engine and Blender are installed separately (see Requirements).
+
+### 2. Launch the app
+
+```bash
+.venv/bin/ue-mesh-to-glb-gui
+```
+
+On Windows: `.venv\Scripts\ue-mesh-to-glb-gui`. If you prefer, activate the environment first (`source .venv/bin/activate` on macOS/Linux, `.venv\Scripts\activate` on Windows); then plain `ue-mesh-to-glb-gui` works.
+
+The window opens with three sections:
+
+1. **Unreal project:** click **Browse...** and pick the folder that contains your `.uproject`. The Engine line should show the Unreal install it found; use **Override...** if it is wrong. Then click **Scan** (the first scan of a project can take a few minutes; later ones take about 30 seconds).
+2. **Static Meshes:** tick the meshes to export, or use the search box, the Folder filter and **Select filtered**.
+3. **Output:** choose an output folder and a layout, then click **Export**. Watch the Status and Verified columns and the log; a summary appears at the end.
+
+**Settings...** holds the Blender path (found automatically in the usual places) and the option to keep the intermediate FBX files. The app remembers your choices between runs. Close the project in the Unreal Editor before scanning or exporting.
+
+### 3. Or use the command line
+
+The same job, without the window:
 
 ```bash
 # list the Static Meshes in a project (optionally save the result)
@@ -94,13 +116,14 @@ ue-mesh-to-glb export --project /path/to/ProjectFolder --out ./glb \
 ue-mesh-to-glb export --project ... --out ./glb --all --scan-json scan.json --dry-run
 ```
 
-Other useful options: `--engine DIR` (Unreal root; otherwise `$UE_ROOT`, then the version in the `.uproject`), `--blender PATH`, `--keep-fbx DIR`, `--include-engine-content`. The process exits with 0 only if every mesh converted and verified.
+Other useful options: `--engine DIR` (Unreal root; otherwise `$UE_ROOT`, then the version in the `.uproject`), `--blender PATH`, `--keep-fbx DIR`, `--include-engine-content`. The process exits with 0 when no mesh failed and no GLB was a Mismatch (Warnings are allowed). With the environment not activated, prefix the commands with `.venv/bin/` (Windows: `.venv\Scripts\`).
 
-Run the tests (none of them launch Unreal or Blender):
+### 4. Run the tests
+
+None of them launch Unreal or Blender:
 
 ```bash
-pip install -e ".[dev]"
-pytest
+.venv/bin/pytest
 ```
 
 Tests that do launch the real programs are marked `integration` and only run with `UE_MESH_TO_GLB_INTEGRATION=1`.
