@@ -24,6 +24,7 @@ It does **only** this. It doesn't edit materials, export textures, or export who
    - **Keep project organisation:** mirrors the project's own folders. For example, `/Game/Meshes/Furniture/SM_Chair` becomes `<output>/Meshes/Furniture/SM_Chair.glb`.
    - **Flat:** every file goes into one folder. If two models share a name, you decide whether to add a number, skip, or overwrite.
 4. **Export.** A progress bar and a live log show what's happening, with a status for each model (queued, exported, converted, or failed with the reason). You can cancel at any time. When it finishes you get a summary and a button to open the output folder.
+5. **Preview.** Click any exported model in the list to see its GLB in 3D beside the list (drag to orbit, scroll to zoom), with its size in centimetres. **Open .glb...** previews any other GLB file.
 
 The window never freezes while the work runs in the background, and the tool remembers your last settings.
 
@@ -62,7 +63,7 @@ Each model gets a **Verified** or **Mismatch** result, and any mismatches are li
 
 - **Unreal Engine** installed (the tool uses the version your project specifies). The project must have Unreal's *Python Editor Script* plugin enabled; the tool tells you clearly if it doesn't.
 - **Blender 3.6 or newer.** The tool looks for it in the usual places on macOS, Windows, and Linux, and you can set the path manually.
-- **Python 3.11+** and **PySide6** (the Qt toolkit for Python) for the window.
+- **Python 3.11+** and **PySide6** (the Qt toolkit for Python) for the window. The 3D preview uses Qt Quick 3D, which comes with PySide6 and draws with Metal on macOS, Direct3D on Windows and Vulkan or OpenGL on Linux.
 - Works on macOS, Windows, and Linux. Needs no internet connection and sends no data anywhere.
 
 ## Installation and use
@@ -94,8 +95,17 @@ The window opens with three sections:
 1. **Unreal project:** click **Browse...** and pick the folder that contains your `.uproject`. The Engine line should show the Unreal install it found; use **Override...** if it is wrong. Then click **Scan** (the first scan of a project can take a few minutes; later ones take about 30 seconds).
 2. **Static Meshes:** tick the meshes to export, or use the search box, the Folder filter and **Select filtered**.
 3. **Output:** choose an output folder and a layout, then click **Export**. Watch the Status and Verified columns and the log; a summary appears at the end.
+4. **3D preview:** click an exported mesh's row to see its GLB in the panel to the right of the table. Drag to orbit, scroll to zoom; **Open .glb...** loads any GLB from disk.
 
 **Settings...** holds the Blender path (found automatically in the usual places) and the option to keep the intermediate FBX files. The app remembers your choices between runs. Close the project in the Unreal Editor before scanning or exporting.
+
+**macOS: add it to the Dock.** This builds a small launcher app in `~/Applications` and pins it to the Dock:
+
+```bash
+.venv/bin/python packaging/make_macos_app.py --add-to-dock
+```
+
+The launcher runs this checkout's `.venv`, so code changes take effect without rebuilding it. Rebuild it if you move the project folder, recreate the `.venv` or upgrade Python. Leave out `--add-to-dock` to only build the app; you can then drag it to the Dock yourself. If it fails to start, look in `~/Library/Logs/ue-mesh-to-glb.log`.
 
 ### 3. Or use the command line
 

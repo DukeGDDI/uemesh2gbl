@@ -210,3 +210,30 @@ def verify_glb(
 def verify_mesh(path: str | Path, mesh: MeshInfo) -> VerifyResult:
     return verify_glb(path, mesh.triangles, mesh.bounds_cm, mesh.nanite,
                       fallback_simplified=mesh.fallback_simplified, source_triangles=mesh.source_triangles)
+
+
+def position_bounds(path: str | Path) -> tuple[list[float], list[float]] | None:
+    """(min, max) corners of all mesh positions in the GLB, in its own units (metres, Y-up). None if unreadable."""
+    try:
+        doc, blob = parse_glb(Path(path).read_bytes())
+        lo = [float("inf")] * 3
+        hi = [float("-inf")] * 3
+        for mesh in doc.get("meshes", []):
+            for prim in mesh.get("primitives", []):
+                idx = prim.get("attributes", {}).get("POSITION")
+                if idx is None:
+                    continue
+                acc = doc["accessors"][idx]
+                mn, mx = acc.get("min"), acc.get("max")
+                if not (mn and mx and len(mn) == 3 and len(mx) == 3):
+                    vals, _, _ = _read_accessor(doc, blob, idx)
+                    mn = [min(vals[k::3]) for k in range(3)]
+                    mx = [max(vals[k::3]) for k in range(3)]
+                for k in range(3):
+                    lo[k] = min(lo[k], float(mn[k]))
+                    hi[k] = max(hi[k], float(mx[k]))
+        if lo[0] == float("inf"):
+            return None
+        return lo, hi
+    except (OSError, GlbError, KeyError, IndexError, TypeError, ValueError, struct.error):
+        return None

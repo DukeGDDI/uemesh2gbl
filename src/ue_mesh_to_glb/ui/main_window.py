@@ -18,6 +18,7 @@ from ..core.models import CollisionPolicy, Layout, Settings
 from ..core.pipeline import export_meshes, format_summary, scan_project, summarize
 from ..core.project import load_project
 from .mesh_table import C_CHECK, MeshFilter, MeshModel
+from .preview import GlbPreview
 from .worker import Worker
 
 
@@ -122,7 +123,16 @@ class MainWindow(QMainWindow):
         for i, w in enumerate([30, 170, 320, 220, 80, 80, 50, 170, 220, 80]):
             self.table.setColumnWidth(i, w)
         self.count_label = QLabel("")
-        l2.addWidget(self.table); l2.addWidget(self.count_label)
+        # table on the left, 3D preview of the selected row's GLB on the right
+        self.preview = GlbPreview(self)
+        self.table_split = QSplitter(Qt.Horizontal)
+        self.table_split.addWidget(self.table)
+        self.table_split.addWidget(self.preview)
+        self.table_split.setStretchFactor(0, 3)
+        self.table_split.setStretchFactor(1, 1)
+        self.table_split.setSizes([900, 360])
+        self.table.selectionModel().currentRowChanged.connect(self._preview_current)
+        l2.addWidget(self.table_split); l2.addWidget(self.count_label)
         self.search.textChanged.connect(self._filters_changed)
         self.folder_combo.currentIndexChanged.connect(self._filters_changed)
         self.sel_all.clicked.connect(lambda: self._select(False, True))
@@ -253,6 +263,12 @@ class MainWindow(QMainWindow):
         self.count_label.setText(
             f"{len(self.model.meshes)} meshes, {self.proxy.rowCount()} shown, {len(self.model.checked)} selected")
 
+    def _preview_current(self, current, _previous=None):
+        if not current.isValid():
+            return
+        mesh = self.model.meshes[self.proxy.mapToSource(current).row()]
+        self.preview.set_glb(self.model.glb.get(mesh.asset_path) or "", mesh.name)
+
     def _populate_folders(self):
         self.folder_combo.blockSignals(True)
         self.folder_combo.clear()
@@ -319,6 +335,10 @@ class MainWindow(QMainWindow):
         self._start(w)
 
     def _export_done(self, results):
+        for r in results:
+            if r.status == "converted" and r.glb_path:
+                self.model.glb[r.mesh.asset_path] = r.glb_path
+        self._preview_current(self.table.currentIndex())
         text = format_summary(results)
         self.log.appendPlainText("\n" + text)
         s = summarize(results)
@@ -343,6 +363,10 @@ class MainWindow(QMainWindow):
 
 def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv)
+    app.setApplicationName("UE Mesh to GLB")
+    app.setApplicationDisplayName("UE Mesh to GLB")
+    from .icon import app_icon
+    app.setWindowIcon(app_icon())  # also the Dock / taskbar icon while running
     win = MainWindow()
     win.show()
     return app.exec()

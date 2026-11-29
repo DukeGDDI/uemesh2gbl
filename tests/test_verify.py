@@ -133,3 +133,13 @@ def test_meshinfo_fallback_simplified():
     assert not MeshInfo("/Game/a", "a", triangles=176, nanite=True, source_triangles=176).fallback_simplified
     assert not MeshInfo("/Game/a", "a", triangles=673, nanite=False, source_triangles=4736).fallback_simplified
     assert not MeshInfo("/Game/a", "a", triangles=673, nanite=True).fallback_simplified
+
+
+def test_position_bounds(tmp_path):
+    from ue_mesh_to_glb.core.verify import position_bounds
+    p = write(tmp_path, build_glb(POS, TRIS))
+    assert position_bounds(p) == ([0.0, 0.0, 0.0], [1.0, 2.0, 3.0])
+    p2 = write(tmp_path, build_glb(POS, TRIS, with_minmax=False), "b.glb")
+    assert position_bounds(p2) == ([0.0, 0.0, 0.0], [1.0, 2.0, 3.0])
+    assert position_bounds(write(tmp_path, b"junk", "c.glb")) is None
+    assert position_bounds(tmp_path / "missing.glb") is None

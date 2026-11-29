@@ -22,7 +22,7 @@ ue-mesh-to-glb-gui = "ue_mesh_to_glb.ui.main_window:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-ue_mesh_to_glb = ["scripts/*.py"]
+ue_mesh_to_glb = ["scripts/*.py", "ui/qml/*.qml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

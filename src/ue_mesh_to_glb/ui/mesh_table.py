@@ -20,6 +20,7 @@ class MeshModel(QAbstractTableModel):
         self.checked: set[str] = set()
         self.status: dict[str, str] = {}
         self.verified: dict[str, str] = {}
+        self.glb: dict[str, str] = {}  # asset_path -> exported .glb (for the 3D preview)
         self._row: dict[str, int] = {}
 
     def set_meshes(self, meshes: list[MeshInfo]) -> None:
@@ -28,6 +29,7 @@ class MeshModel(QAbstractTableModel):
         self.checked.clear()
         self.status.clear()
         self.verified.clear()
+        self.glb.clear()
         self._row = {m.asset_path: i for i, m in enumerate(self.meshes)}
         self.endResetModel()
 
@@ -101,6 +103,7 @@ class MeshModel(QAbstractTableModel):
     def clear_results(self) -> None:
         self.status.clear()
         self.verified.clear()
+        self.glb.clear()
         if self.meshes:
             self.dataChanged.emit(self.index(0, C_STATUS), self.index(len(self.meshes) - 1, C_VERIFIED))
 
