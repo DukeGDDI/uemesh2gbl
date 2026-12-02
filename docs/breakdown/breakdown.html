@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>ue-mesh-to-glb: Final Project Breakdown</title>
+<style>
+  @page { size: Letter; margin: 0.7in 0.75in 0.75in; }
+  :root { --ink:#1b1f27; --mute:#5b6472; --line:#d9dde3; --accent:#2563eb; --soft:#f3f5f8;
+          --ok:#2f9e5b; --warn:#d49a12; --mis:#e0702b; --fail:#c93636; --grey:#b8bec8; }
+  * { box-sizing: border-box; }
+  body { font: 10.5pt/1.45 "Helvetica Neue", Helvetica, Arial, sans-serif; color: var(--ink); margin: 0; }
+  h1 { font-size: 26pt; line-height: 1.1; margin: 0 0 6pt; letter-spacing: -0.3px; }
+  h2 { font-size: 16pt; margin: 0 0 8pt; padding-bottom: 4pt; border-bottom: 2px solid var(--ink); break-after: avoid; }
+  h3 { font-size: 11.5pt; margin: 14pt 0 4pt; break-after: avoid; }
+  p { margin: 0 0 7pt; }
+  ul { margin: 0 0 8pt; padding-left: 16pt; } li { margin-bottom: 2.5pt; }
+  .section { break-before: page; }
+  .mute { color: var(--mute); }
+  .small { font-size: 9pt; }
+  code { font: 9pt Menlo, monospace; background: var(--soft); padding: 0 2px; border-radius: 2px; }
+  pre { font: 7.9pt/1.38 Menlo, monospace; background: #f6f7f9; border: 1px solid var(--line); border-left: 3px solid var(--accent);
+        padding: 7pt 9pt; margin: 4pt 0 4pt; white-space: pre; overflow: hidden; break-inside: avoid; }
+  pre .c { color: #6b7280; } pre .k { color: #7c3aed; } pre .h { background: #fff4c2; }
+  figure { margin: 6pt 0 10pt; break-inside: avoid; }
+  figure img { width: 100%; border: 1px solid var(--line); border-radius: 3px; display: block; }
+  figcaption { font-size: 8.8pt; color: var(--mute); margin-top: 3pt; }
+  table { width: 100%; border-collapse: collapse; margin: 4pt 0 10pt; font-size: 9.4pt; break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 4pt 6pt; border-bottom: 1px solid var(--line); }
+  th { background: var(--soft); font-weight: 600; border-bottom: 1px solid #c4c9d1; }
+  td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 14pt; }
+  .callout { background: var(--soft); border-left: 3px solid var(--accent); padding: 7pt 10pt; margin: 6pt 0 10pt; break-inside: avoid; }
+  .callout.warn { border-left-color: var(--mis); background: #fdf4ee; }
+  .tag { display: inline-block; font-size: 8pt; font-weight: 600; padding: 0 5px; border-radius: 3px; color: #fff; }
+  .t-ok { background: var(--ok); } .t-part { background: var(--warn); } .t-no { background: var(--fail); }
+  .cover { height: 9.3in; display: flex; flex-direction: column; }
+  .cover .kicker { text-transform: uppercase; letter-spacing: 1.5px; font-size: 9pt; color: var(--accent); font-weight: 700; margin-bottom: 8pt; }
+  .cover .sub { font-size: 13pt; color: var(--mute); margin-bottom: 16pt; max-width: 6in; }
+  .cover .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin: 14pt 0 0; }
+  .fact { border-top: 2px solid var(--ink); padding-top: 4pt; }
+  .fact b { display: block; font-size: 17pt; line-height: 1.1; }
+  .fact span { font-size: 8.5pt; color: var(--mute); }
+  .toc { margin-top: auto; font-size: 9.5pt; columns: 2; column-gap: 20pt; }
+  .toc div { padding: 2pt 0; border-bottom: 1px dotted var(--line); }
+  svg text { font-family: "Helvetica Neue", Helvetica, Arial, sans-serif; }
+  .legend { font-size: 8.5pt; color: var(--mute); }
+  .legend i { display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin: 0 3px 0 10px; vertical-align: -1px; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<div class="cover">
+  <div class="kicker">Final project breakdown · December 2026 · individual project</div>
+  <h1>ue-mesh-to-glb</h1>
+  <div class="sub">A desktop tool that exports the 3D models (Static Meshes) of an Unreal Engine project as <code>.glb</code> files, and checks every file it writes. This document covers how and why it was built.</div>
+  <figure style="margin:0">
+    <img src="img/02_preview.jpg" alt="Main window with mesh list and 3D preview">
+    <figcaption>The finished app on a real Unreal 5.8 project (282 meshes). The selected bridge was exported through Unreal → FBX → Blender → GLB, then checked. The preview colours each of its four material slots.</figcaption>
+  </figure>
+  <div class="facts">
+    <div class="fact"><b>2</b><span>real Unreal projects exported end to end (UE 5.7 and 5.8)</span></div>
+    <div class="fact"><b>307</b><span>meshes put through the real pipeline, each with a recorded result</span></div>
+    <div class="fact"><b>142</b><span>automated tests (140 run without Unreal or Blender)</span></div>
+    <div class="fact"><b>36 / 36</b><span>exact matches against hand-made reference GLBs</span></div>
+  </div>
+  <div class="toc">
+    <div>1 · Goal and approach</div>
+    <div>2 · Process and evaluation</div>
+    <div>3 · Reflection</div>
+    <div>4 · Credits and contributions</div>
+    <div>5 · Continued midterm</div>
+    <div>6 · AI use statement</div>
+  </div>
+</div>
+
+<!-- ============================================================ 1 GOAL -->
+<div class="section">
+<h2>1 · Goal and approach</h2>
+
+<h3>Intended use</h3>
+<p>Unreal Engine stores its models in a binary format that no other program can read. To reuse them in a web page, an AR viewer or another engine, people export them one at a time through the editor. That is slow and easy to get wrong across dozens or hundreds of assets. I had this problem in my own Unreal project, D6scend, where I needed its meshes as GLB files for web and tooling work.</p>
+<p>The tool lets a user point at an Unreal project, see every Static Mesh with its statistics, tick the ones they want, and get one GLB per mesh, each checked against Unreal's own numbers. It deliberately does nothing else: no material editing, no textures, no scenes.</p>
+
+<h3>Success criteria (set in the specification and the Checkpoint 1 scope lock)</h3>
+<table>
+  <tr><th style="width:42%">Criterion</th><th>How it is measured</th></tr>
+  <tr><td>Correct geometry</td><td>Every GLB passes a structural check (valid header and chunks, no out-of-range indices) and matches Unreal's triangle count and size.</td></tr>
+  <tr><td>Matches known-good files</td><td>Regression against 36 GLBs I had made by hand for D6scend: same triangles, size and slot order.</td></tr>
+  <tr><td>Works on any project</td><td>Finds the engine install from the <code>.uproject</code>; tested on a second, unrelated project.</td></tr>
+  <tr><td>Never hangs, never writes in the wrong place</td><td>Timeouts and process-tree kill on Cancel; output paths are checked to stay inside the project folder.</td></tr>
+  <tr><td>Clear about failure</td><td>Each mesh gets Verified, Warning, Mismatch or Failed, with the reason in words.</td></tr>
+  <tr><td>Usable without the window</td><td>A command-line tool does the same job on the same project folders.</td></tr>
+</table>
+
+<h3>Key technical idea: a pipeline of tools the user already has</h3>
+<svg viewBox="0 0 640 150" width="100%" style="margin:2pt 0 4pt">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1b1f27"/></marker></defs>
+  <g font-size="11">
+    <rect x="4" y="22" width="132" height="62" rx="6" fill="#eef3ff" stroke="#2563eb"/>
+    <text x="70" y="44" text-anchor="middle" font-weight="700">Unreal Engine</text>
+    <text x="70" y="60" text-anchor="middle" font-size="9.5" fill="#5b6472">headless, Python script</text>
+    <text x="70" y="73" text-anchor="middle" font-size="9.5" fill="#5b6472">scan + FBX export</text>
+    <line x1="138" y1="53" x2="178" y2="53" stroke="#1b1f27" stroke-width="1.5" marker-end="url(#ar)"/>
+    <rect x="180" y="30" width="82" height="46" rx="6" fill="#fff" stroke="#9aa3b0" stroke-dasharray="4 3"/>
+    <text x="221" y="51" text-anchor="middle" font-weight="700">FBX</text>
+    <text x="221" y="66" text-anchor="middle" font-size="9.5" fill="#5b6472">temporary</text>
+    <line x1="264" y1="53" x2="304" y2="53" stroke="#1b1f27" stroke-width="1.5" marker-end="url(#ar)"/>
+    <rect x="306" y="22" width="132" height="62" rx="6" fill="#fff4e8" stroke="#e0702b"/>
+    <text x="372" y="44" text-anchor="middle" font-weight="700">Blender</text>
+    <text x="372" y="60" text-anchor="middle" font-size="9.5" fill="#5b6472">headless, one launch</text>
+    <text x="372" y="73" text-anchor="middle" font-size="9.5" fill="#5b6472">clean up + convert</text>
+    <line x1="440" y1="53" x2="480" y2="53" stroke="#1b1f27" stroke-width="1.5" marker-end="url(#ar)"/>
+    <rect x="482" y="22" width="154" height="62" rx="6" fill="#ecf7f0" stroke="#2f9e5b"/>
+    <text x="559" y="44" text-anchor="middle" font-weight="700">GLB + own checker</text>
+    <text x="559" y="60" text-anchor="middle" font-size="9.5" fill="#5b6472">pure Python, no GPU</text>
+    <text x="559" y="73" text-anchor="middle" font-size="9.5" fill="#5b6472">vs Unreal's numbers</text>
+    <path d="M70,86 C70,128 559,128 559,88" fill="none" stroke="#2563eb" stroke-width="1.2" stroke-dasharray="5 3" marker-end="url(#ar)"/>
+    <text x="314" y="138" text-anchor="middle" font-size="9.5" fill="#2563eb">scan.json: triangle count, size, slot names; the expected values each GLB is checked against</text>
+  </g>
+</svg>
+<p>The app is a thin PySide6 window over a core library with no UI. Each stage talks to the next through JSON files rather than by parsing console output. That is what made 140 of the tests possible without Unreal or Blender: fake stand-in programs write the same JSON.</p>
+
+<h3>Important decisions and why</h3>
+<table>
+  <tr><th style="width:27%">Decision</th><th>Reason</th></tr>
+  <tr><td><b>FBX as a middle step, not Unreal's glTF exporter</b></td><td>In UE 5.7.4 the built-in glTF exporter wrote truncated or corrupt index buffers for some of my meshes. The FBX exporter is reliable, and Blender's glTF writer is mature. The extra step costs time but removes the corruption.</td></tr>
+  <tr><td><b>Write my own GLB checker</b></td><td>The corruption I had seen shows up as indices pointing past the end of the vertex list. Checking exactly that, plus triangle count and size against Unreal, turns "probably fine" into a per-file result. Pure Python, so it runs anywhere, including in tests.</td></tr>
+  <tr><td><b>One engine launch per batch</b></td><td>Unreal takes 30 seconds to several minutes to start. One launch for the whole selection (and one Blender launch) instead of one per mesh.</td></tr>
+  <tr><td><b>Keep Unreal's slot names on materials</b></td><td>The FBX carries internal material names (<code>MM_Base</code>), but people who use the GLBs refer to materials by Unreal's slot names (<code>Lambert1SG</code>). The Blender step renames materials to match.</td></tr>
+  <tr><td><b>Nanite size difference is a Warning, not a failure</b></td><td>Explained in section 2: the export is correct, but Unreal measures a different mesh. I chose to export the simplified fallback rather than add a full-detail path.</td></tr>
+  <tr><td><b>Projects as plain folders</b> (added after Checkpoint 1)</td><td>One readable <code>uemesh2glb.json</code> plus the GLBs. A project can be moved, shared or put in git, and reopening it restores the list, ticks and every result.</td></tr>
+  <tr><td><b>Standard library + PySide6 only</b></td><td>Easy to install and audit; no network access, no telemetry. Even the process-tree kill uses only the OS (<code>killpg</code> / <code>taskkill</code>).</td></tr>
+  <tr><td><b>Colour the preview by slot, not by texture</b> (creative choice)</td><td>Textures are out of scope, so a textured preview would look broken. Flat, distinct colours per slot show what the user actually needs to check: how the mesh is split into material slots.</td></tr>
+</table>
+</div>
+
+<div>
+<h3>Code excerpt 1: the check that catches the corruption (core/verify.py)</h3>
+<pre><span class="k">if</span> <span class="h">"indices" in prim</span>:
+    idx_vals, icount, _ = _read_accessor(doc, blob, prim[<span class="h">"indices"</span>])
+    <span class="h">bad = [v for v in idx_vals if v >= vcount]</span>      <span class="c"># an index past the last vertex</span>
+    <span class="k">if</span> bad:
+        problems.append(f<span class="h">"{tag}: {len(bad)} of {icount} indices are out of range "</span>
+                        f<span class="h">"(largest {max(bad)}, vertex count {vcount})"</span>)
+<span class="k">if</span> mode == 4:                                    <span class="c"># triangles</span>
+    <span class="k">if</span> icount % 3:
+        problems.append(f"{tag}: index count {icount} is not a multiple of 3")
+    triangles += icount // 3                       <span class="c"># later compared with Unreal's LOD0 count</span></pre>
+<p class="small mute">The GLB is parsed by hand (12-byte header, JSON chunk, binary chunk) and the index and position accessors are read with <code>struct</code>. Tests build small GLBs in memory: one valid, one with an out-of-range index, one truncated.</p>
+
+<h3>Code excerpt 2: merging duplicate material slots in Blender (scripts/blender_fbx_to_glb.py)</h3>
+<pre><span class="c"># drop Unreal's convex collision hulls and anything that is not a mesh</span>
+<span class="k">for</span> o <span class="k">in</span> list(bpy.context.scene.objects):
+    <span class="k">if</span> o.name.startswith(<span class="h">"UCX_"</span>) <span class="k">or</span> o.type != "MESH":
+        bpy.data.objects.remove(o, do_unlink=True)
+...
+<span class="c"># merge slots that use the SAME material, keep first-appearance order</span>
+unique, remap = [], {}
+<span class="k">for</span> i, slot <span class="k">in</span> enumerate(ob.material_slots):
+    <span class="k">if</span> slot.material <span class="k">not in</span> unique:
+        unique.append(slot.material)
+    remap[i] = unique.index(slot.material)
+<span class="h">new_index = [remap.get(p.material_index, 0) for p in me.polygons]</span>  <span class="c"># clearing slots resets indices,</span>
+me.materials.clear()                                                  <span class="c"># so compute them first</span>
+<span class="k">for</span> mat <span class="k">in</span> unique: me.materials.append(mat)
+<span class="k">for</span> p, idx <span class="k">in</span> zip(me.polygons, new_index): p.material_index = idx</pre>
+<p class="small mute">Unreal's FBX can list one material twice when a mesh has two sections. The order of the last three lines matters: Blender resets every polygon's material index when slots are cleared.</p>
+
+<h3>Code excerpt 3: Cancel must never leave Unreal running (core/procs.py)</h3>
+<pre><span class="k">if</span> IS_WINDOWS:
+    subprocess.run([<span class="h">"taskkill", "/PID", str(proc.pid), "/T", "/F"</span>], capture_output=True, timeout=15)
+<span class="k">else</span>:
+    os.killpg(proc.pid, signal.SIGTERM)              <span class="c"># the whole process group, not just the launcher</span>
+    deadline = time.monotonic() + grace
+    <span class="k">while</span> proc.poll() <span class="k">is</span> None <span class="k">and</span> time.monotonic() < deadline:
+        time.sleep(0.05)
+    <span class="k">if</span> proc.poll() <span class="k">is</span> None:
+        os.killpg(proc.pid, <span class="h">signal.SIGKILL</span>)</pre>
+<p class="small mute"><code>UnrealEditor-Cmd</code> starts child processes (shader compilers). Killing only the parent would leave them running, so each tool is started in its own process group.</p>
+</div>
+
+<!-- ============================================================ 2 PROCESS -->
+<div class="section">
+<h2>2 · Process and evaluation</h2>
+
+<h3>How the work went</h3>
+<table>
+  <tr><th style="width:16%">Date</th><th style="width:30%">Step</th><th>What happened</th></tr>
+  <tr><td>Nov 8–9</td><td>Specification and plan</td><td>I wrote <code>PROMPT.md</code> from what I had learned by hand (absolute <code>.uproject</code> path, the glTF corruption, the Blender clean-up). <code>PLAN.md</code> fixed the build order: core and tests, then CLI, then UI. Real Unreal launches only after I approved them.</td></tr>
+  <tr><td>Nov 9–14</td><td>Core, CLI, first window</td><td>Built test-first against fake Unreal and Blender. Then a small "shape test" on the real engine: <code>-ExecCmds="py …"</code> ending in <code>QUIT_EDITOR</code> was the launch form kept.</td></tr>
+  <tr><td>Nov 14</td><td>Checkpoint 1: scope lock</td><td>Full real export of D6scend (43 meshes) and a regression against my reference GLBs. 87 tests.</td></tr>
+  <tr><td>Nov 29</td><td>3D preview, Dock launcher</td><td>Qt Quick 3D preview beside the list, so a result can be inspected and not just read.</td></tr>
+  <tr><td>Dec 2</td><td>Slot colours, usability, redesign</td><td>Per-slot colours; Python plugin handling; window rebuilt around menus, a toolbar and an Export sheet; projects as folders; a second real project (BlindWolf, UE 5.8); scripted demo video. 142 tests.</td></tr>
+</table>
+
+<h3>Experiment 1: regression against known-good files (Checkpoint 1)</h3>
+<table>
+  <tr><th style="width:22%">Tried</th><td>Exported the 37 meshes in D6scend's <code>Assets/Meshes</code> and compared them with 36 GLBs I had made by hand earlier.</td></tr>
+  <tr><th>Expected</th><td>Every file matches the reference, and every file is Verified.</td></tr>
+  <tr><th>Actual</th><td><b>All 36 matched exactly</b> on triangle count and size. But my checker flagged 3 of them as size mismatches, and the material names were wrong.</td></tr>
+  <tr><th>Investigation</th><td>A probe script inside Unreal showed that Unreal reports size from the <i>full-detail</i> Nanite mesh, while the FBX exporter writes the <i>simplified fallback</i>. Example: <code>SM_BoosterCore</code> exports 673 of its 4,736 triangles; 19 of 24 Nanite meshes were simplified this way.</td></tr>
+  <tr><th>Revision</th><td>The checker now records both triangle counts and reports this case as a <b>Warning</b>. Real corruption still fails. Materials were renamed to Unreal's slot names.</td></tr>
+</table>
+
+<h3>Experiment 2: a second, unrelated project (BlindWolf, Unreal 5.8)</h3>
+<p>To test "works on any project", I made a project for BlindWolf, which mostly holds a third-party asset pack. It scanned 282 meshes, and I exported the 264 in the asset pack.</p>
+<table>
+  <tr><th style="width:22%">Expected</th><td>Close to D6scend: nearly everything Verified, perhaps a few Nanite Warnings.</td></tr>
+  <tr><th>Actual</th><td><b>239 Verified (90.5%), 13 Mismatch, 12 Failed.</b> Two problems that D6scend never showed, below.</td></tr>
+</table>
+
+<svg viewBox="0 0 640 150" width="100%">
+  <g font-size="10.5">
+    <text x="0" y="20" font-weight="700">D6scend (UE 5.7)</text><text x="0" y="33" fill="#5b6472" font-size="9">43 exported</text>
+    <rect x="150" y="10" width="430.6" height="24" fill="#2f9e5b"/><rect x="580.6" y="10" width="44.4" height="24" fill="#d49a12"/>
+    <text x="160" y="26" fill="#fff" font-weight="600">39 Verified</text><text x="620" y="49" text-anchor="end" fill="#8a6408" font-size="9.5">4 Warning (Nanite)</text>
+
+    <text x="0" y="74" font-weight="700">BlindWolf (UE 5.8)</text><text x="0" y="87" fill="#5b6472" font-size="9">264 exported</text>
+    <rect x="150" y="64" width="432.1" height="24" fill="#2f9e5b"/><rect x="582.1" y="64" width="22.6" height="24" fill="#e0702b"/><rect x="604.7" y="64" width="20.3" height="24" fill="#c93636"/>
+    <text x="160" y="80" fill="#fff" font-weight="600">239 Verified</text><text x="625" y="103" text-anchor="end" fill="#a3471a" font-size="9.5">13 Mismatch · 12 Failed</text>
+
+    <text x="0" y="128" font-weight="700">Reference GLBs</text><text x="0" y="141" fill="#5b6472" font-size="9">36 hand-made files</text>
+    <rect x="150" y="118" width="475" height="24" fill="#2563eb"/>
+    <text x="160" y="134" fill="#fff" font-weight="600">36 exact matches on triangle count and size</text>
+  </g>
+</svg>
+<p class="legend">Bars are scaled to 100% of each run. <i style="background:#2f9e5b"></i>Verified <i style="background:#d49a12"></i>Warning <i style="background:#e0702b"></i>Mismatch <i style="background:#c93636"></i>Failed</p>
+</div>
+
+<div>
+<figure>
+  <img src="img/04_failed_crop.jpg" alt="Problems-only filter with a failed mesh">
+  <figcaption><b>Finding A: 12 meshes failed in Blender.</b> The "Problems only" filter shows the 25 problem meshes. Hovering a failed row gives the reason: the FBX for <code>SM_Env_Tree_01</code> holds its <code>LOD0</code>, <code>LOD1</code> and <code>LOD2</code> as three separate meshes. The Blender step requires exactly one render mesh, so it refuses the file instead of guessing.</figcaption>
+</figure>
+<figure>
+  <img src="img/03_problems.jpg" alt="A mismatch with tooltip">
+  <figcaption><b>Finding B: 13 meshes are Mismatches.</b> Their GLBs are valid (no bad indices), but have slightly fewer triangles than Unreal reports: 1 to 32 fewer for most, and 64 fewer (337 vs 401) for the hay bale shown. The preview shows nothing visibly missing.</figcaption>
+</figure>
+<div class="callout warn"><b>What this shows about the goal.</b> The checker did its job. Both new problems were caught and explained in words, and no bad file was marked Verified. But the exporter itself does not yet handle every project. Finding A has a clear fix: keep only the <code>_LOD0</code> mesh, or export with LODs off. For Finding B I have not confirmed the cause. My working guess is that Blender's FBX importer drops degenerate (zero-area) triangles, but I have not tested that. Until I do, these stay flagged as Mismatch rather than being relabelled.</div>
+</div>
+
+<div>
+<h3>Testing: what runs without Unreal or Blender</h3>
+<div class="two">
+<div>
+<svg viewBox="0 0 330 220" width="100%">
+  <g font-size="9.5">
+    <text x="0" y="12" font-weight="700" font-size="10.5">Tests per file (142 total)</text>
+    <g transform="translate(0,22)">
+      <text x="128" y="11" text-anchor="end">UI smoke tests</text><rect x="134" y="2" width="166" height="12" fill="#2563eb"/><text x="304" y="12">26</text>
+      <text x="128" y="29" text-anchor="end">.uproject + engine</text><rect x="134" y="20" width="147" height="12" fill="#2563eb"/><text x="285" y="30">23</text>
+      <text x="128" y="47" text-anchor="end">tool-output parsing</text><rect x="134" y="38" width="147" height="12" fill="#2563eb"/><text x="285" y="48">23</text>
+      <text x="128" y="65" text-anchor="end">GLB verifier</text><rect x="134" y="56" width="134" height="12" fill="#2563eb"/><text x="272" y="66">21</text>
+      <text x="128" y="83" text-anchor="end">output paths</text><rect x="134" y="74" width="83" height="12" fill="#2563eb"/><text x="221" y="84">13</text>
+      <text x="128" y="101" text-anchor="end">project file</text><rect x="134" y="92" width="77" height="12" fill="#2563eb"/><text x="215" y="102">12</text>
+      <text x="128" y="119" text-anchor="end">command line</text><rect x="134" y="110" width="51" height="12" fill="#2563eb"/><text x="189" y="120">8</text>
+      <text x="128" y="137" text-anchor="end">pipeline, fake tools</text><rect x="134" y="128" width="45" height="12" fill="#2563eb"/><text x="183" y="138">7</text>
+      <text x="128" y="155" text-anchor="end">3D preview</text><rect x="134" y="146" width="45" height="12" fill="#2563eb"/><text x="183" y="156">7</text>
+      <text x="128" y="173" text-anchor="end">real Unreal/Blender</text><rect x="134" y="164" width="13" height="12" fill="#b8bec8"/><text x="151" y="174">2 (opt-in)</text>
+    </g>
+  </g>
+</svg>
+</div>
+<div>
+<p><b>Result today:</b> <code>pytest</code> → 140 passed, 2 skipped, in under 5 seconds. The two skipped tests launch the real Unreal and Blender. They only run with <code>UE_MESH_TO_GLB_INTEGRATION=1</code>, because they take minutes.</p>
+<p><b>Growth:</b> 87 tests at Checkpoint 1, 142 now. The new ones cover the project file, the preview and the redesigned window.</p>
+<p><b>Fakes over mocks:</b> the pipeline tests run small fake <code>UnrealEditor-Cmd</code> and <code>blender</code> programs that write the same JSON and log lines as the real ones. They check the real process handling (timeouts, Cancel, parsing), not just function calls.</p>
+<p><b>What tests cannot prove:</b> the real tools' behaviour. That is why the two real projects above matter more than the test count.</p>
+</div>
+</div>
+
+<h3>Before and after: Checkpoint 1 → final</h3>
+<div class="two">
+  <figure><img src="img/before_export.jpg" alt="Checkpoint 1 window"><figcaption><b>Before (Nov 14).</b> One long form: project path, engine, table, output settings, buttons, progress and log all stacked vertically. Status was text ("converted: GLB written"). Nothing remembered which files had been exported.</figcaption></figure>
+  <figure><img src="img/01_main.jpg" alt="Final window"><figcaption><b>After (Dec 2).</b> The list fills the window, with a folder sidebar and a 3D preview. Settings moved to menus, a project dialog and an Export sheet. Results are colour-coded and kept in the project file.</figcaption></figure>
+</div>
+<table>
+  <tr><th style="width:30%">Revision after Checkpoint 1</th><th>Why</th></tr>
+  <tr><td>3D preview with per-slot colours</td><td>Numbers alone did not let me trust a file. Seeing it, split by slot, does.</td></tr>
+  <tr><td>Projects (<code>uemesh2glb.json</code>)</td><td>Settings were scattered across app preferences. Results were lost on restart, and one Unreal project could only have one export setup.</td></tr>
+  <tr><td>Show filter: all / problems / not exported</td><td>With 282 meshes, finding the 25 problems by scrolling was impractical.</td></tr>
+  <tr><td>Python plugin: enable it for the run, or offer to turn it on</td><td>A project with the plugin off used to fail with an engine error. Now the tool explains and fixes it, keeping a backup of the <code>.uproject</code>.</td></tr>
+  <tr><td>Export sheet with a live example path</td><td>The truncated summary-dialog button from Checkpoint 1 went away with the redesign. The sheet shows exactly where a file will land before anything runs.</td></tr>
+</table>
+</div>
+
+<div>
+<h3>How well the final result meets the goal</h3>
+<table>
+  <tr><th style="width:34%">Criterion</th><th style="width:11%">Status</th><th>Evidence</th></tr>
+  <tr><td>Correct geometry, checked per file</td><td><span class="tag t-ok">Met</span></td><td>Every exported GLB gets a result. No file with bad indices or a wrong triangle count was marked Verified in either project.</td></tr>
+  <tr><td>Matches known-good files</td><td><span class="tag t-ok">Met</span></td><td>36 / 36 exact matches on triangle count and size.</td></tr>
+  <tr><td>Works on any project</td><td><span class="tag t-part">Partly</span></td><td>Two projects and two engine versions ran end to end. Meshes with extra LODs in the FBX fail (12 of 264 in BlindWolf).</td></tr>
+  <tr><td>Never hangs; safe output paths</td><td><span class="tag t-part">Partly</span></td><td>Tested with fake tools and in unit tests. Cancel during a real Unreal run was still listed as untested at Checkpoint 1, and I have not documented a real-run test of it since.</td></tr>
+  <tr><td>Clear about failure</td><td><span class="tag t-ok">Met</span></td><td>Every problem shown in this document came from the tool's own messages.</td></tr>
+  <tr><td>Command-line version</td><td><span class="tag t-ok">Met</span></td><td><code>new</code>, <code>scan</code>, <code>export</code>, <code>info</code>, <code>--dry-run</code>, on the same project folders the window uses.</td></tr>
+  <tr><td>Cross-platform</td><td><span class="tag t-no">Untested</span></td><td>Written for macOS, Windows and Linux, but only run on macOS.</td></tr>
+</table>
+<p>Overall: the core promise, a GLB you can trust or a clear reason why not, holds. The second project showed the exporter covers less than I assumed. That is the most useful thing I learned from testing.</p>
+
+<!-- ============================================================ 3 REFLECTION -->
+<h2 style="margin-top:16pt">3 · Reflection</h2>
+<h3>Limitations</h3>
+<ul>
+  <li><b>Meshes with several LODs</b> fail when the FBX contains every LOD as a separate mesh (Finding A).</li>
+  <li><b>Small triangle-count mismatches</b> on some meshes, cause not yet confirmed (Finding B).</li>
+  <li><b>Nanite meshes</b> export the simplified fallback (e.g. 1,515 instead of 20,480 triangles), not the full detail Unreal shows. A documented choice, but a real loss of detail.</li>
+  <li><b>No textures or materials beyond slot names</b>, by design.</li>
+  <li><b>Unreal writes to the project's <code>Saved</code> and <code>Intermediate</code> folders</b> when launched, even headless. The tool cannot prevent that.</li>
+  <li><b>Speed:</b> a first scan can take minutes while Unreal prepares caches. Later scans take about 30 seconds.</li>
+  <li><b>Only tested on macOS.</b></li>
+</ul>
+<h3>Tradeoffs</h3>
+<ul>
+  <li><b>Reliability over speed and dependencies:</b> the FBX → Blender route needs Blender installed and adds a step, but avoids the glTF corruption.</li>
+  <li><b>Strict over forgiving:</b> refusing an FBX with three meshes is why 12 meshes failed. Guessing would have produced files that look fine but might be wrong.</li>
+  <li><b>Honest labels over a clean scoreboard:</b> Warning and Mismatch make the results look worse than "all exported", but they are true.</li>
+  <li><b>A small window over many options:</b> layout and collision rules moved into the Export sheet and project settings, out of the main view.</li>
+</ul>
+<h3>Lessons learned</h3>
+<ul>
+  <li><b>A second real dataset beats more unit tests.</b> 87, then 142, tests passed while two failure modes on real data went unseen until BlindWolf.</li>
+  <li><b>Check the output, not the process.</b> Checking the finished GLB caught problems no exit code reported.</li>
+  <li><b>A "mismatch" can be a wrong expectation.</b> The Nanite case was my checker measuring the wrong thing, not a bad file. Investigating it before relabelling it was the right order.</li>
+  <li><b>Writing the specification first paid off.</b> Pitfalls I had hit by hand went into the spec, so they never had to be rediscovered.</li>
+</ul>
+<h3>What I would improve next</h3>
+<ul>
+  <li>Keep only <code>LOD0</code> (or export with LODs off), and test it on the 12 failing meshes.</li>
+  <li>Find the cause of the small triangle gaps by comparing the FBX and the GLB face by face.</li>
+  <li>An opt-in full-detail Nanite export.</li>
+  <li>Test Cancel on real runs, and test on Windows and Linux.</li>
+  <li>Optional: base-colour textures, which would make the preview look like the asset.</li>
+</ul>
+</div>
+
+<!-- ============================================================ 4 CREDITS -->
+<div class="section">
+<h2>4 · Credits and contributions</h2>
+<p><b>Individual project.</b> No group members.</p>
+
+<h3>My original work</h3>
+<ul>
+  <li>The idea, the problem it solves, and the specification (<code>PROMPT.md</code>), including the pipeline and the pitfalls I had found by hand: glTF exporter corruption, absolute project paths, collision hulls, duplicate material slots.</li>
+  <li>The design decisions in section 1: slot names, exporting the Nanite fallback, strictness about multi-mesh FBX files, scope.</li>
+  <li>Approving each real Unreal run, choosing test data, reviewing results, and deciding what counted as finished.</li>
+  <li>The code was written with an AI coding assistant from that specification; see section 6.</li>
+</ul>
+
+<h3>Reused code</h3>
+<ul>
+  <li>Two of my own earlier scripts from the D6scend project, an Unreal FBX export script and a Blender FBX → GLB script. They were adapted into <code>scripts/unreal_export.py</code> and <code>scripts/blender_fbx_to_glb.py</code> (their optional texture feature was left out).</li>
+</ul>
+
+<h3>Libraries and tools</h3>
+<table>
+  <tr><th style="width:32%">Library / tool</th><th>Used for</th></tr>
+  <tr><td>Python 3.11+ standard library</td><td>Core, CLI, GLB parsing (<code>struct</code>, <code>json</code>), process handling</td></tr>
+  <tr><td>PySide6 (Qt for Python), incl. Qt Quick 3D</td><td>Window, table, 3D preview</td></tr>
+  <tr><td>pytest</td><td>Test suite</td></tr>
+  <tr><td>Unreal Engine 5.7 / 5.8 (Epic Games), Python Editor Script plugin</td><td>Headless scan and FBX export; run as an external program</td></tr>
+  <tr><td>Blender 3.6+ (Blender Foundation)</td><td>FBX import and glTF/GLB export; run as an external program</td></tr>
+  <tr><td>ffmpeg, macOS <code>say</code></td><td>Assembling the demo video and its synthetic narration</td></tr>
+</table>
+
+<h3>Assets used as test data (not redistributed)</h3>
+<ul>
+  <li><b>D6scend</b>: my own Unreal project, plus my 36 earlier hand-made GLBs as the regression reference.</li>
+  <li><b>BlindWolf</b>: an Unreal project whose meshes are mostly from <b>Synty POLYGON</b> asset packs (Fantasy Village, Werewolf), plus content from Epic's Level Prototyping and Top Down templates. The packs are licensed third-party assets. They appear in this document only as screenshots of test runs.</li>
+</ul>
+
+<h3>References</h3>
+<ul>
+  <li>Unreal Engine Python API documentation (<code>AssetRegistry</code>, <code>AssetExportTask</code>, <code>StaticMeshExporterFBX</code>)</li>
+  <li>Blender Python API documentation (<code>import_scene.fbx</code>, <code>export_scene.gltf</code>)</li>
+  <li>Khronos glTF 2.0 specification: GLB binary container, accessors, primitives</li>
+  <li>Qt for Python and Qt Quick 3D documentation</li>
+</ul>
+
+<!-- ============================================================ 5 MIDTERM -->
+<h2 style="margin-top:16pt">5 · Continued midterm</h2>
+<p><b>Not applicable.</b> This is a new final project, not a continuation of a midterm, as declared in the Checkpoint 1 scope lock. Before-and-after evidence of the improvements since Checkpoint 1 is in section 2.</p>
+
+<!-- ============================================================ 6 AI -->
+<h2 style="margin-top:16pt">6 · AI use statement</h2>
+<p><b>Tool used:</b> Claude Code (Anthropic), an AI coding assistant running Claude Opus models, in my terminal and VS Code.</p>
+<p><b>What it did:</b></p>
+<ul>
+  <li>Wrote most of the code from my written specification: the core library, the in-engine Unreal and Blender scripts, the CLI, the PySide6 window and the 3D preview.</li>
+  <li>Wrote the tests, the README, the scripted demo-video tooling, and the commit messages, which carry a co-author line.</li>
+  <li>Ran the test suite and, with my approval for each, the real Unreal and Blender exports.</li>
+  <li>Investigated the Nanite size difference with a probe script.</li>
+  <li>Drafted this breakdown, including its screenshots (taken from the real app on a copy of the BlindWolf project) and charts (drawn from the tool's recorded results).</li>
+</ul>
+<p><b>What I did:</b> I defined the problem and wrote the specification. I made the design and scope decisions listed in section 1, approved every real engine run, chose the test projects, reviewed the results and the text, and decided what to fix and what to document as a limitation.</p>
+<p><b>Verification:</b> every number in this document comes from the tool's own output, saved in the project files, or from the test runner. I can explain and demonstrate each part of the submitted work, and I am responsible for it.</p>
+</div>
+
+</body>
+</html>
