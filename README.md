@@ -2,6 +2,10 @@
 
 **A small desktop tool that pulls 3D models out of an Unreal Engine project and saves them as `.glb` files that can be used anywhere.**
 
+### ▶ [Watch the demo video](https://youtu.be/rUunvoHXqoQ)
+
+<a href="https://youtu.be/rUunvoHXqoQ"><img src="docs/breakdown/img/video_thumbnail.jpg" alt="Demo video: Technical Art Final, UE Mesh 2 GBL, presented by Rodney Aiglstorfer" width="480"></a>
+
 ![The main window: the Unreal project's folders, its Static Meshes with their export results, and a 3D preview of the selected GLB with each material slot in its own colour](docs/breakdown/img/02_preview.jpg)
 
 *An Unreal 5.8 project with 282 Static Meshes. The selected bridge has been exported and checked; the preview colours each of its four material slots.*
