@@ -12,23 +12,45 @@ If you want to reuse those models in a web page, an AR app, a 3D viewer, or anot
 
 ## What this tool does
 
-You point it at an Unreal project, tick the models you want, choose where to save them, and press **Export**. It produces one `.glb` file per model. (GLB is a widely supported, single-file 3D format, sometimes called "the JPEG of 3D".)
+You create a **project** for an Unreal project, tick the models you want, and press **Export**. It produces one `.glb` file per model. (GLB is a widely supported, single-file 3D format, sometimes called "the JPEG of 3D".)
 
 It does **only** this. It doesn't edit materials, export textures, or export whole scenes.
 
+## Projects
+
+A project is a folder you choose. It holds:
+
+- **`uemesh2glb.json`:** which Unreal project to export from, the export choices, the last scan, which models are ticked, and a record of every export and its check result. The file is plain, readable JSON and is saved automatically as you work.
+- **The exported `.glb` files**, in the project's export folder (`glb/` unless you choose another one). Exports always stay inside the project folder.
+- **`fbx/`**, only if you choose to keep the intermediate FBX files.
+
+```
+My Props/                  <- the project folder
+├── uemesh2glb.json
+└── glb/
+    └── Meshes/Furniture/SM_Chair.glb
+```
+
+The Unreal project is stored by a path relative to the project folder, so you can move both together, or put the project folder in version control. You can have several projects for the same Unreal project, for example one per client or one per set of models.
+
+Things that depend on the computer rather than the project stay in the app's own settings: where Blender is installed, and which Unreal Engine install to use if it isn't the one the Unreal project names.
+
+If you open a project folder that already contains `.glb` files where an export would put them (for example from before you used projects), the next scan lists them as **On disk**, so they show in the preview and aren't counted as "not yet exported".
+
 ## What using it looks like
 
-1. **Choose a project.** Select the folder containing your Unreal project's `.uproject` file. The tool finds it and works out which installed version of Unreal Engine the project uses. You can override this if needed.
-2. **Scan.** The tool lists every Static Mesh in the project with its name, location, triangle count, vertex count, number of material slots, and size. A search box and folder filter help you find models, and checkboxes (with Select all / none / filtered) let you pick them.
-3. **Choose where the files go.** Pick an output folder and one of two layouts:
-   - **Keep project organisation:** mirrors the project's own folders. For example, `/Game/Meshes/Furniture/SM_Chair` becomes `<output>/Meshes/Furniture/SM_Chair.glb`.
-   - **Flat:** every file goes into one folder. If two models share a name, you decide whether to add a number, skip, or overwrite.
-4. **Export.** A progress bar and a live log show what's happening, with a status for each model (queued, exported, converted, or failed with the reason). You can cancel at any time. When it finishes you get a summary and a button to open the output folder.
-5. **Preview.** Click any exported model in the list to see its GLB in 3D beside the list (drag to orbit, scroll to zoom), with its size in centimetres. **Open .glb...** previews any other GLB file.
+1. **Create a project.** Choose **New Project...**, pick (or create) a folder for it and the Unreal project to export from (its folder or its `.uproject`). The tool reads which Unreal Engine version the project uses and finds it.
+2. **Scan.** The tool lists every Static Mesh in the Unreal project with its name, location, triangle count, vertex count, number of material slots, and size. A search box, a folder sidebar and a **Show** filter (all, problems only, not yet exported) help you find models; tick the ones you want.
+3. **Export.** The Export sheet shows where the files go and lets you choose one of two layouts:
+   - **Keep the Unreal project's folder structure:** `/Game/Meshes/Furniture/SM_Chair` becomes `glb/Meshes/Furniture/SM_Chair.glb`.
+   - **Put every file in the export folder:** if two models share a name, you decide whether to keep both (adding a number), skip, or replace.
 
-The window never freezes while the work runs in the background, and the tool remembers your last settings.
+   A progress bar in the status bar and a log (View › Log) show what's happening, with a result for each model. You can stop at any time. When it finishes you get a summary and a button to reveal the export folder.
+4. **Preview.** Click any exported model in the list to see its GLB in 3D beside the list (drag to orbit, scroll to zoom), with its size in centimetres and each material slot in its own colour. **File › Open GLB in Preview...** previews any other GLB file.
 
-A **command-line version** does the same job without the window, which is useful for scripting and automation.
+The window never freezes while the work runs in the background. Everything about the project is saved in it, so reopening the project brings back the list, your ticks and the export results.
+
+A **command-line version** works on the same project folders, which is useful for scripting and automation.
 
 ## How it works
 
@@ -61,7 +83,7 @@ Each model gets a **Verified** or **Mismatch** result, and any mismatches are li
 
 ## Requirements
 
-- **Unreal Engine** installed (the tool uses the version your project specifies). The project must have Unreal's *Python Editor Script* plugin enabled; the tool tells you clearly if it doesn't.
+- **Unreal Engine** installed (the tool uses the version your project specifies). The tool uses Unreal's *Python Editor Script* plugin. It turns it on for its own runs when the Unreal project doesn't mention it; if the project turns it off, the tool offers to turn it on (keeping a backup of the `.uproject`).
 - **Blender 3.6 or newer.** The tool looks for it in the usual places on macOS, Windows, and Linux, and you can set the path manually.
 - **Python 3.11+** and **PySide6** (the Qt toolkit for Python) for the window. The 3D preview uses Qt Quick 3D, which comes with PySide6 and draws with Metal on macOS, Direct3D on Windows and Vulkan or OpenGL on Linux.
 - Works on macOS, Windows, and Linux. Needs no internet connection and sends no data anywhere.
@@ -90,14 +112,15 @@ This installs PySide6 (the window toolkit) and pytest. Unreal Engine and Blender
 
 On Windows: `.venv\Scripts\ue-mesh-to-glb-gui`. If you prefer, activate the environment first (`source .venv/bin/activate` on macOS/Linux, `.venv\Scripts\activate` on Windows); then plain `ue-mesh-to-glb-gui` works.
 
-The window opens with three sections:
+The first window offers **New Project...**, **Open Project...** and your recent projects. The app reopens the last project when it starts.
 
-1. **Unreal project:** click **Browse...** and pick the folder that contains your `.uproject`. The Engine line should show the Unreal install it found; use **Override...** if it is wrong. Then click **Scan** (the first scan of a project can take a few minutes; later ones take about 30 seconds).
-2. **Static Meshes:** tick the meshes to export, or use the search box, the Folder filter and **Select filtered**.
-3. **Output:** choose an output folder and a layout, then click **Export**. Watch the Status and Verified columns and the log; a summary appears at the end.
-4. **3D preview:** click an exported mesh's row to see its GLB in the panel to the right of the table. Drag to orbit, scroll to zoom; **Open .glb...** loads any GLB from disk.
+- **File:** New, Open, Open Recent and Close Project; **Scan Source** (Cmd/Ctrl+R; the first scan of an Unreal project can take a few minutes, later ones about 30 seconds); **Export Ticked...** (Cmd/Ctrl+E); Stop (Esc); reveal the project or export folder.
+- **Edit:** copy asset paths, find, and tick or untick rows (Space ticks the selected rows).
+- **View:** the folder sidebar, preview and log; the Show filter; which columns to show; Reset Layout.
+- **Project:** **Project Settings...** (the Unreal project, export folder, layout, what to do when a file exists, engine and plugin content, keeping FBX files); reveal the Unreal project; **Engine for This Machine...** to use a different Unreal install on this computer; **Enable Python Plugin...** when the Unreal project turns that plugin off.
+- **Settings...** (in the app menu on macOS) holds the Blender path, found automatically in the usual places.
 
-**Settings...** holds the Blender path (found automatically in the usual places) and the option to keep the intermediate FBX files. The app remembers your choices between runs. Close the project in the Unreal Editor before scanning or exporting.
+A banner above the list appears only when something needs attention: the Unreal project can't be found, its Python plugin is turned off, or its content has changed since the last scan. Close the Unreal project in the Unreal Editor before scanning or exporting.
 
 **macOS: add it to the Dock.** This builds a small launcher app in `~/Applications` and pins it to the Dock:
 
@@ -109,24 +132,28 @@ The launcher runs this checkout's `.venv`, so code changes take effect without r
 
 ### 3. Or use the command line
 
-The same job, without the window:
+The same projects, without the window:
 
 ```bash
-# list the Static Meshes in a project (optionally save the result)
-ue-mesh-to-glb scan --project /path/to/ProjectFolder --json scan.json
+# create a project for an Unreal project
+ue-mesh-to-glb new ./MyProps --source /path/to/UnrealProject
 
-# export everything, keeping the project's folder structure
-ue-mesh-to-glb export --project /path/to/ProjectFolder --out ./glb --all
+# list the Unreal project's Static Meshes (saved in the project)
+ue-mesh-to-glb scan ./MyProps
 
-# export some meshes, flat, adding a number if two names collide
-ue-mesh-to-glb export --project /path/to/ProjectFolder --out ./glb \
-    --select "SM_Number*" "/Game/Props/*" --layout flat --policy suffix
+# export the meshes ticked in the app (the default), every mesh, or by pattern
+ue-mesh-to-glb export ./MyProps
+ue-mesh-to-glb export ./MyProps --all
+ue-mesh-to-glb export ./MyProps --select "SM_Number*" "/Game/Props/*"
+
+# what the project holds: source, settings, last scan, export results
+ue-mesh-to-glb info ./MyProps
 
 # show the exact commands without launching Unreal or Blender
-ue-mesh-to-glb export --project ... --out ./glb --all --scan-json scan.json --dry-run
+ue-mesh-to-glb export ./MyProps --all --dry-run
 ```
 
-Other useful options: `--engine DIR` (Unreal root; otherwise `$UE_ROOT`, then the version in the `.uproject`), `--blender PATH`, `--keep-fbx DIR`, `--include-engine-content`. The process exits with 0 when no mesh failed and no GLB was a Mismatch (Warnings are allowed). With the environment not activated, prefix the commands with `.venv/bin/` (Windows: `.venv\Scripts\`).
+`new` takes the same choices as Project Settings: `--export-folder`, `--layout keep|flat`, `--if-exists suffix|skip|overwrite`, `--include-engine-content`, `--keep-fbx`. Options for this computer: `--engine DIR` (Unreal root; otherwise `$UE_ROOT`, then the version in the `.uproject`) and `--blender PATH` (otherwise `$BLENDER_PATH`, then the usual places). `export --rescan` scans first; `enable-python DIR` turns on the Unreal project's Python plugin. Exports are recorded in the project, so the app shows them too. The process exits with 0 when no mesh failed and no GLB was a Mismatch (Warnings are allowed). With the environment not activated, prefix the commands with `.venv/bin/` (Windows: `.venv\Scripts\`).
 
 ### 4. Run the tests
 
@@ -142,7 +169,7 @@ Tests that do launch the real programs are marked `integration` and only run wit
 
 - **Don't have the same project open in the Unreal Editor** while scanning or exporting. The tool will warn you if it detects this.
 - **The first run is slow.** Unreal needs to prepare shaders and caches. The log shows progress so you know it hasn't stalled.
-- **Unreal writes to the project folder.** Launching the engine, even in the background, creates or updates files in the project's `Saved` and `Intermediate` folders. The tool never changes your models or content.
+- **Unreal writes to the Unreal project's folder.** Launching the engine, even in the background, creates or updates files in the project's `Saved` and `Intermediate` folders. The tool never changes your models or content.
 - **Known limitations** (logged by the tool rather than solved):
   - *Nanite* meshes: Unreal's FBX exporter writes the Nanite **fallback** mesh, which Unreal often simplifies (in one test project, 19 of 24 Nanite meshes had fewer triangles than their source, for example 1,515 instead of 20,480). Those GLBs are lower-detail than what Unreal shows. Unreal reports bounds from the full-detail source mesh, so a bounds difference on a simplified fallback is shown as a **Warning**, not a Mismatch. The scan records both triangle counts.
   - Models with several UV sets (texture-mapping layers).
@@ -150,11 +177,11 @@ Tests that do launch the real programs are marked `integration` and only run wit
 
 ## Project status
 
-The core library, command-line tool and graphical interface are written and covered by automated tests that use **fake** Unreal and Blender programs. **The tool has not yet been run against a real Unreal Engine or Blender.** The first real run will confirm details that can only be checked on an installed engine (for example which Unreal Python functions report triangle counts, and whether the editor quits by itself). See [PLAN.md](PLAN.md) and the specification in [PROMPT.md](PROMPT.md).
+The core library, command-line tool and window are covered by automated tests that use **fake** Unreal and Blender programs, and the tool has been run end to end against Unreal Engine 5.7 and 5.8 with Blender. See [PLAN.md](PLAN.md) and the specification in [PROMPT.md](PROMPT.md).
 
 ## Design principles
 
 - **Separated layers:** a core library with no user interface, a command-line tool, and a thin window on top.
 - **Minimal dependencies:** only Python's standard library and PySide6 (plus `pytest` for tests).
-- **Safe by design:** never hangs on a stuck process (timeouts, and Cancel stops everything), never writes outside the chosen output folder, and gives a clear message for every failure a user might hit.
+- **Safe by design:** never hangs on a stuck process (timeouts, and Cancel stops everything), never writes outside the project folder, and gives a clear message for every failure a user might hit.
 - **Tested:** automated tests cover the logic that doesn't need Unreal or Blender; the slow tests that launch them are opt-in.

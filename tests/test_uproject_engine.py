@@ -5,7 +5,7 @@ import pytest
 
 from ue_mesh_to_glb.core.engine import (default_install_dir, editor_cmd_path, resolve_engine)
 from ue_mesh_to_glb.core.errors import EngineError, ProjectError
-from ue_mesh_to_glb.core.project import (command_line_mentions_project, find_uproject, parse_uproject,
+from ue_mesh_to_glb.core.uproject import (command_line_mentions_project, find_uproject, parse_uproject,
                                          require_python_plugin)
 
 
@@ -140,7 +140,7 @@ def test_python_plugin_states(tmp_path):
 
 
 def test_enable_python_plugin_edits_and_backs_up(tmp_path):
-    from ue_mesh_to_glb.core.project import enable_python_plugin
+    from ue_mesh_to_glb.core.uproject import enable_python_plugin
     doc = {"FileVersion": 3, "EngineAssociation": "5.7", "Modules": [{"Name": "Game"}],
            "Plugins": [{"Name": "Other", "Enabled": True}, {"Name": "PythonScriptPlugin", "Enabled": False}]}
     path = make_project(tmp_path, doc)
@@ -157,7 +157,7 @@ def test_enable_python_plugin_edits_and_backs_up(tmp_path):
 
 
 def test_enable_python_plugin_adds_entry_and_keeps_bom(tmp_path):
-    from ue_mesh_to_glb.core.project import enable_python_plugin
+    from ue_mesh_to_glb.core.uproject import enable_python_plugin
     p = tmp_path / "B.uproject"
     p.write_bytes(b"\xef\xbb\xbf" + json.dumps({"EngineAssociation": "5.4"}).encode())
     enable_python_plugin(parse_uproject(p))

@@ -74,7 +74,7 @@ def env(tmp_path, monkeypatch):
     make_exe(cmd, FAKE_UE)
     blender = tmp_path / "blender"
     make_exe(blender, FAKE_BLENDER % str(Path(__file__).parent))
-    return Settings(project_dir=str(proj), engine_override=str(ue), blender_path=str(blender), out_dir=str(tmp_path / "out"))
+    return Settings(source=str(proj), engine_override=str(ue), blender_path=str(blender), out_dir=str(tmp_path / "out"))
 
 
 def test_scan_with_fake_unreal(env):
@@ -120,7 +120,7 @@ def test_enabled_python_plugin_needs_no_flag(env):
 
 
 def test_unlisted_python_plugin_is_enabled_for_the_run_only(env):
-    proj = Path(env.project_dir) / "Proj.uproject"
+    proj = Path(env.source) / "Proj.uproject"
     proj.write_text(json.dumps({"EngineAssociation": "5.7"}))
     meshes, args, lines = _scan_args(env)
     assert meshes and "-EnablePlugins=PythonScriptPlugin" in args
@@ -129,7 +129,7 @@ def test_unlisted_python_plugin_is_enabled_for_the_run_only(env):
 
 
 def test_disabled_python_plugin_stops_early(env):
-    proj = Path(env.project_dir) / "Proj.uproject"
+    proj = Path(env.source) / "Proj.uproject"
     proj.write_text(json.dumps({"EngineAssociation": "5.7", "Plugins": [{"Name": "PythonScriptPlugin", "Enabled": False}]}))
     from ue_mesh_to_glb.core.errors import ProjectError
     with pytest.raises(ProjectError, match="explicitly disables"):

@@ -1,13 +1,13 @@
-"""The Export sheet: where the ticked meshes go and how name clashes are handled, confirmed at each export.
-On macOS it slides down from the window's title bar; elsewhere it is a window-modal dialog."""
+"""The Export sheet: confirms where the ticked meshes go (the project's export folder) and how name clashes are
+handled, at each export. On macOS it slides down from the window's title bar; elsewhere it is window-modal."""
 from __future__ import annotations
 
 import sys
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
-                               QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton, QVBoxLayout)
+from PySide6.QtWidgets import (QButtonGroup, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QLabel, QRadioButton,
+                               QVBoxLayout)
 
 from ..core.models import CollisionPolicy, Layout, MeshInfo
 from ..core.outputs import relative_target
@@ -18,9 +18,11 @@ POLICIES = [(CollisionPolicy.SUFFIX, "Keep both (add a number to the new file)")
 
 
 class ExportSheet(QDialog):
-    def __init__(self, parent, meshes: list[MeshInfo], out_dir: str, layout: Layout, policy: CollisionPolicy):
+    def __init__(self, parent, meshes: list[MeshInfo], export_dir: str | Path, layout: Layout,
+                 policy: CollisionPolicy):
         super().__init__(parent)
         self.meshes = meshes
+        self.export_dir = Path(export_dir)
         self.setWindowTitle("Export")
         self.setMinimumWidth(620)
         if sys.platform == "darwin":
@@ -34,21 +36,16 @@ class ExportSheet(QDialog):
 
         form = QFormLayout()
         form.setFieldGrowthPolicy(QFormLayout.AllNonFixedFieldsGrow)
-        self.folder = QLineEdit(out_dir)
-        self.folder.setPlaceholderText("Folder for the .glb files (created if it does not exist)")
-        browse = QPushButton("Browse...")
-        browse.setAutoDefault(False)  # Return means Export, not Browse
-        browse.clicked.connect(self._browse)
-        row = QHBoxLayout(); row.addWidget(self.folder, 1); row.addWidget(browse)
-        form.addRow("Save to:", row)
-
-        self.rb_keep = QRadioButton("Keep the project's folder structure")
-        self.rb_flat = QRadioButton("Put every file in this one folder")
+        self.dest = QLabel(str(self.export_dir))
+        self.dest.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.dest.setToolTip("The project's export folder (change it in Project Settings)")
+        form.addRow("Save to:", self.dest)
+        self.rb_keep = QRadioButton("Keep the Unreal project's folder structure")
+        self.rb_flat = QRadioButton("Put every file in the export folder")
         grp = QButtonGroup(self); grp.addButton(self.rb_keep); grp.addButton(self.rb_flat)
         (self.rb_flat if layout == Layout.FLAT else self.rb_keep).setChecked(True)
         col = QVBoxLayout(); col.setSpacing(2); col.addWidget(self.rb_keep); col.addWidget(self.rb_flat)
         form.addRow("Folders:", col)
-
         self.policy_box = QComboBox()
         for pol, label in POLICIES:
             self.policy_box.addItem(label, pol.value)
@@ -63,6 +60,9 @@ class ExportSheet(QDialog):
         self.warning = QLabel("⚠ Existing .glb files with the same name will be replaced.")
         self.warning.setStyleSheet("color: #d08a00;")
         v.addWidget(self.warning)
+        note = QLabel("These choices are saved in the project.")
+        note.setStyleSheet("color: gray;")
+        v.addWidget(note)
 
         self.buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
         self.export_btn = self.buttons.addButton("Export", QDialogButtonBox.AcceptRole)
@@ -74,19 +74,11 @@ class ExportSheet(QDialog):
         self.buttons.rejected.connect(self.reject)
         v.addWidget(self.buttons)
 
-        for sig in (self.folder.textChanged, self.rb_flat.toggled, self.policy_box.currentIndexChanged):
+        for sig in (self.rb_flat.toggled, self.policy_box.currentIndexChanged):
             sig.connect(self._update)
         self._update()
 
-    def _browse(self):
-        p = QFileDialog.getExistingDirectory(self, "Choose the output folder", self.folder.text())
-        if p:
-            self.folder.setText(p)
-
     # ---- values
-    def out_dir(self) -> str:
-        return self.folder.text().strip()
-
     def layout(self) -> Layout:
         return Layout.FLAT if self.rb_flat.isChecked() else Layout.KEEP
 
@@ -94,12 +86,6 @@ class ExportSheet(QDialog):
         return CollisionPolicy(self.policy_box.currentData())
 
     def _update(self, *_):
-        out = self.out_dir()
-        self.export_btn.setEnabled(bool(out))
-        self.export_btn.setToolTip("" if out else "Choose a folder to save to.")
         self.warning.setVisible(self.policy() == CollisionPolicy.OVERWRITE)
-        if out and self.meshes:
-            m = self.meshes[0]
-            self.example.setText(f"For example: {Path(out) / relative_target(m, self.layout())}")
-        else:
-            self.example.setText("")
+        if self.meshes:
+            self.example.setText(f"For example: {self.export_dir / relative_target(self.meshes[0], self.layout())}")

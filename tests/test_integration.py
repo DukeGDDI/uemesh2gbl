@@ -19,7 +19,7 @@ def test_scan_real_project():
     project = os.environ.get("UE_MESH_TO_GLB_TEST_PROJECT")
     if not project:
         pytest.skip("UE_MESH_TO_GLB_TEST_PROJECT not set")
-    meshes, _ = scan_project(Settings(project_dir=project))
+    meshes, _ = scan_project(Settings(source=project))
     assert meshes
 
 

@@ -17,7 +17,7 @@ from .errors import Cancelled, PipelineError
 from .models import MeshInfo, MeshResult, Settings, VerifyResult
 from .outputs import plan_outputs
 from .procs import ProcResult, run_process
-from .project import (PYTHON_PLUGIN, Project, editor_running_on_project, load_project, require_python_plugin)
+from .uproject import (PYTHON_PLUGIN, UProject, editor_running_on_project, load_uproject, require_python_plugin)
 from .verify import verify_mesh
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
@@ -38,7 +38,7 @@ class Callbacks:
 
 @dataclass
 class Environment:
-    project: Project
+    project: UProject
     engine: EngineInstall
 
 
@@ -46,7 +46,7 @@ class Environment:
 
 def build_unreal_command(editor_cmd: Path, uproject: Path, script: Path, log_file: Path,
                          enable_plugins: Sequence[str] = ()) -> list[str]:
-    """The .uproject path MUST be absolute or the editor exits with 'Project file not found'.
+    """The .uproject path MUST be absolute or the editor exits with 'UProject file not found'.
     *enable_plugins* are turned on for this run only (-EnablePlugins); the .uproject is not changed."""
     uproject = Path(uproject)
     if not uproject.is_absolute():
@@ -61,7 +61,7 @@ def build_unreal_command(editor_cmd: Path, uproject: Path, script: Path, log_fil
     ] + ([f"-EnablePlugins={','.join(enable_plugins)}"] if enable_plugins else [])
 
 
-def run_only_plugins(project: Project) -> list[str]:
+def run_only_plugins(project: UProject) -> list[str]:
     """Plugins to enable with -EnablePlugins for the tool's own Unreal run: Python, when the .uproject does not
     mention it. (Unreal ignores the flag for a plugin the .uproject explicitly disables.)"""
     return [PYTHON_PLUGIN] if project.python_plugin_state == "absent" else []
@@ -118,7 +118,7 @@ def parse_export_result(data: dict) -> dict[str, dict]:
 # ---------------------------------------------------------------- environment
 
 def load_environment(settings: Settings) -> Environment:
-    project = load_project(settings.project_dir)
+    project = load_uproject(settings.source)
     if not settings.skip_plugin_check:
         require_python_plugin(project)
     engine = resolve_engine(project.engine_association, settings.engine_override or None)
@@ -164,7 +164,7 @@ def _run_unreal(env: Environment, script_name: str, job: dict, work: Path, setti
     if not result_path.exists():
         hint = ""
         joined = "\n".join(tail)
-        if "Project file not found" in joined or "project file" in joined.lower():
+        if "UProject file not found" in joined or "project file" in joined.lower():
             hint = " The editor could not open the project file."
         elif "PythonScriptPlugin" in joined or "py " in joined and "Unknown" in joined:
             hint = " The Python Editor Script plugin may be disabled."
@@ -189,7 +189,7 @@ def scan_project(settings: Settings, cb: Callbacks | None = None,
                  cancel: threading.Event | None = None) -> tuple[list[MeshInfo], list[str]]:
     cb = cb or Callbacks()
     env = load_environment(settings)
-    cb.log(f"Project: {env.project.uproject}")
+    cb.log(f"UProject: {env.project.uproject}")
     cb.log(f"Engine:  {env.engine.root} ({env.engine.source})")
     _guard_editor(env, cb)
     work = Path(tempfile.mkdtemp(prefix="m2g_scan_"))

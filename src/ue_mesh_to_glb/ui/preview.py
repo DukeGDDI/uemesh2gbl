@@ -10,7 +10,7 @@ from pathlib import Path
 
 from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QVector3D
-from PySide6.QtWidgets import (QCheckBox, QFileDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QVBoxLayout,
                                QWidget)
 
 from ..core.verify import GlbError, parse_glb, position_bounds
@@ -81,14 +81,9 @@ class GlbPreview(QWidget):
         top = QHBoxLayout()
         self.title = QLabel("3D preview")
         self.title.setStyleSheet("font-weight: bold;")
-        self.color_slots = QCheckBox("Colour slots")
-        self.color_slots.setToolTip("Show each material slot in its own colour (preview only; the GLB is not changed)")
-        self.color_slots.setChecked(True)
-        self.color_slots.toggled.connect(lambda _: self._path and self.set_glb(self._path, self._label))
         self.open_btn = QPushButton("Open .glb...")
         self.open_btn.clicked.connect(self._open)
         top.addWidget(self.title, 1)
-        top.addWidget(self.color_slots)
         top.addWidget(self.open_btn)
         v.addLayout(top)
         self.view = None
@@ -149,10 +144,9 @@ class GlbPreview(QWidget):
             self._poll.start()
 
     def _display_file(self) -> str:
-        """The file the 3D view loads: a slot-coloured temp copy when that is on and works, else the GLB itself."""
+        """The file the 3D view loads: a temp copy with each material slot in its own colour (the GLB itself is
+        never changed), or the GLB itself when it has no slots to colour or cannot be read."""
         self._legend = []
-        if not self.color_slots.isChecked():
-            return self._path
         try:
             data, legend = tint_slots(Path(self._path).read_bytes())
         except (OSError, GlbError, ValueError, TypeError):
@@ -166,7 +160,7 @@ class GlbPreview(QWidget):
         return str(out)
 
     def legend(self) -> list[tuple[str, str]]:
-        """[(slot name, colour)] for the model shown, empty when slots are not coloured."""
+        """[(slot name, colour)] for the model shown, empty when the model has no slots to colour."""
         return list(self._legend)
 
     def _check_state(self) -> None:

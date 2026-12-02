@@ -5,6 +5,8 @@ highlighted row decides what the 3D preview shows. The UI words follow that: "ti
 """
 from __future__ import annotations
 
+import textwrap
+
 from PySide6.QtCore import (QAbstractTableModel, QEvent, QModelIndex, QPointF, QRect, QRectF, QSortFilterProxyModel,
                             Qt, Signal)
 from PySide6.QtGui import QColor, QPainter, QPalette, QPen
@@ -22,6 +24,7 @@ _RESULT = {
     "queued": ("…", "Queued", None, 1),
     "exported": ("…", "Converting", None, 2),
     "converted": ("✓", "Converted", None, 3),
+    "found": ("○", "On disk", None, 3),  # a GLB from before the project, not checked by the tool
     "Verified": ("✓", "Exported", "#2e9e4f", 4),
     "Warning": ("⚠", "Warning", "#d08a00", 5),
     "skipped": ("–", "Skipped", None, 6),
@@ -103,7 +106,8 @@ class MeshModel(QAbstractTableModel):
         if asset_path in self.verified:
             vs, details = self.verified[asset_path]
             parts.append(f"Check: {vs}" + (f"\n{details}" if details else ""))
-        return "\n".join(parts)
+        # long check details would make a tooltip as wide as the screen
+        return "\n".join(textwrap.fill(line, 90, subsequent_indent="    ") for p in parts for line in p.split("\n"))
 
     def data(self, index, role=Qt.DisplayRole):
         if not index.isValid():
@@ -178,6 +182,26 @@ class MeshModel(QAbstractTableModel):
     def set_verified(self, asset_path: str, value: str, details: str = "") -> None:
         self.verified[asset_path] = (value, details)
         self._touch(asset_path, C_RESULT)
+
+    def set_results(self, results: dict[str, tuple[str, str]]) -> None:
+        """Load saved results: {asset_path: (result, details)} as recorded in the project file."""
+        self.status.clear()
+        self.verified.clear()
+        for path, (result, details) in results.items():
+            if result in ("Verified", "Warning", "Mismatch"):
+                self.status[path] = ("converted", "")
+                self.verified[path] = (result, details)
+            else:
+                self.status[path] = (result, details or ("Found in the export folder; not checked by this tool."
+                                                         if result == "found" else ""))
+        if self.meshes:
+            self.dataChanged.emit(self.index(0, C_RESULT), self.index(len(self.meshes) - 1, C_RESULT))
+
+    def clear_results_for(self, asset_paths) -> None:
+        for p in asset_paths:
+            self.status.pop(p, None)
+            self.verified.pop(p, None)
+            self._touch(p, C_RESULT)
 
     def clear_results(self) -> None:
         self.status.clear()

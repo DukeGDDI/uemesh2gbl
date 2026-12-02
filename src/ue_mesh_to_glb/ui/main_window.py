@@ -1,15 +1,17 @@
 """Thin PySide6 front end over ue_mesh_to_glb.core.
 
-Layout: menus and a slim toolbar for commands, a status bar for state and progress, a hidden-by-default log panel,
-and the rest of the window for finding, ticking and previewing meshes (folder sidebar | mesh table | 3D preview).
-Where the GLBs go is confirmed in the Export sheet at each export.
+The window works on one project at a time: a folder with a uemesh2glb.json (the source Unreal project, settings,
+last scan, ticks and export record) and the exported GLBs. Menus and a slim toolbar hold the commands, the status bar
+holds state and progress, the log is a hidden panel, and the rest of the window is for finding, ticking and
+previewing meshes (folder sidebar | mesh table | 3D preview).
 """
 from __future__ import annotations
 
 import sys
+from datetime import datetime
 from pathlib import Path
 
-from PySide6.QtCore import QSettings, QSize, Qt, QUrl
+from PySide6.QtCore import QSettings, QSize, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QActionGroup, QDesktopServices, QKeySequence
 from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog, QFrame, QHBoxLayout, QHeaderView,
                                QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox,
@@ -18,15 +20,16 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDockWidget, QFileDialog
 
 from ..core.engine import resolve_engine
 from ..core.errors import ToolError
-from ..core.models import CollisionPolicy, Layout, MeshInfo, Settings
-from ..core.outputs import relative_target
+from ..core.models import MeshInfo, Settings
 from ..core.pipeline import export_meshes, format_summary, scan_project, summarize
-from ..core.project import editor_running_on_project, enable_python_plugin, load_project
+from ..core.project import Project, ProjectConflict, is_project
+from ..core.uproject import editor_running_on_project, enable_python_plugin
 from .export_sheet import ExportSheet
 from .folder_tree import FolderTree
 from .mesh_table import (C_CHECK, C_NAME, COLUMNS, CheckDelegate, CheckHeader, MeshFilter, MeshModel,
                          MeshTableView)
 from .preview import GlbPreview
+from .project_dialog import ProjectDialog
 from .settings_dialog import SettingsDialog
 from .worker import Worker
 
@@ -36,6 +39,7 @@ STATE_VERSION = 2  # bump when the window's docks / columns change, so stale sav
 COLUMN_WIDTHS = [34, 190, 110, 80, 80, 50, 150, 300]
 SHOW_ALL, SHOW_PROBLEMS, SHOW_NOT_EXPORTED = "all", "problems", "not_exported"
 PROBLEM_KEYS = {"Warning", "Mismatch", "failed"}
+WARN, INFO = "warn", "info"
 
 
 def _list(v) -> list[str]:
@@ -45,22 +49,34 @@ def _list(v) -> list[str]:
     return [v] if isinstance(v, str) else [str(x) for x in v]
 
 
+def ago(when: datetime | None) -> str:
+    if when is None:
+        return "never"
+    s = (datetime.now(when.tzinfo) - when).total_seconds()
+    for limit, div, unit in ((90, 1, "second"), (5400, 60, "minute"), (129600, 3600, "hour"), (1e12, 86400, "day")):
+        if s < limit:
+            n = max(0, int(s // div))
+            return "just now" if unit == "second" else f"{n} {unit}{'s' if n != 1 else ''} ago"
+    return when.isoformat(timespec="minutes")
+
+
 class MainWindow(QMainWindow):
-    def __init__(self, qs: QSettings | None = None):
+    def __init__(self, qs: QSettings | None = None, open_last: bool = True):
         super().__init__()
         self.setWindowTitle("UE Mesh to GLB")
         self.resize(1400, 860)
         self.qs = qs if qs is not None else QSettings("ue-mesh-to-glb", "ue-mesh-to-glb")
         self.worker: Worker | None = None
         self._running = False
-        self.project = None
-        self.project_ok = False
+        self.proj: Project | None = None
+        self.source = None  # the project's UProject, when it can be read
+        self.source_error = ""
+        self.engine_text = self.engine_tip = ""
         self.scan_warnings: list[str] = []
-        self.project_dir = self.qs.value("project_dir", "", str)
-        self.engine_override = self.qs.value("engine_override", "", str)
-        self.out_dir = self.qs.value("out_dir", "", str)
-        self.layout = Layout(self.qs.value("layout", "keep", str) or "keep")
-        self.policy = CollisionPolicy(self.qs.value("policy", "suffix", str) or "suffix")
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(400)  # batch rapid ticking into one write
+        self._save_timer.timeout.connect(self._save_ticks)
 
         self._build_actions()
         self._build_toolbar()
@@ -70,8 +86,10 @@ class MainWindow(QMainWindow):
         self._build_menus()
         self._restore_layout()
 
-        self.set_project(self.project_dir)
-        self._update_counts()
+        last = self.qs.value("last_project", "", str)
+        if open_last and last and is_project(last):
+            self.open_project(last, quiet=True)
+        self._refresh()
 
     # ================================================================= construction
     def _act(self, text: str, slot=None, shortcut=None, checkable=False, tip: str = "") -> QAction:
@@ -89,12 +107,16 @@ class MainWindow(QMainWindow):
 
     def _build_actions(self):
         A = self._act
-        self.act_open = A("Open Project...", self._pick_project, QKeySequence.Open, tip="Open an Unreal project folder")
-        self.act_scan = A("Scan Project", self.scan, "Ctrl+R", tip="List every Static Mesh in the project")
+        self.act_new = A("New Project...", self.new_project, QKeySequence.New,
+                         tip="Create a project for an Unreal project")
+        self.act_open = A("Open Project...", self._pick_project, QKeySequence.Open, tip="Open a project folder")
+        self.act_close_project = A("Close Project", self.close_project)
+        self.act_scan = A("Scan Source", self.scan, "Ctrl+R", tip="List the Unreal project's Static Meshes")
         self.act_export = A("Export Ticked...", self.export, "Ctrl+E", tip="Export the ticked meshes to GLB")
         self.act_stop = A("Stop", self._cancel, [QKeySequence("Ctrl+."), QKeySequence(Qt.Key_Escape)],
                           tip="Stop the running scan or export")
-        self.act_reveal_out = A("Reveal Output Folder", self._open_out, "Ctrl+Shift+R")
+        self.act_reveal_project = A("Reveal Project Folder", lambda: self._reveal(self.proj and self.proj.folder))
+        self.act_reveal_out = A("Reveal Export Folder", self._open_out, "Ctrl+Shift+R")
         self.act_open_glb = A("Open GLB in Preview...", lambda: self.preview._open(), "Ctrl+Shift+O")
         self.act_close = A("Close Window", self.close, QKeySequence.Close)
         self.act_settings = A("Settings...", self.open_settings, QKeySequence.Preferences)
@@ -107,14 +129,14 @@ class MainWindow(QMainWindow):
         self.act_sidebar = A("Folder Sidebar", lambda on: self.folders.setVisible(on), "Ctrl+Meta+S", True)
         self.act_preview = A("Preview", lambda on: self.preview.setVisible(on), "Ctrl+Alt+P", True)
         self.act_log = A("Log", lambda on: self.log_dock.setVisible(on), "Ctrl+Alt+L", True)
-        self.act_colour = A("Colour Material Slots", lambda on: self.preview.color_slots.setChecked(on),
-                            checkable=True)
         self.act_reset = A("Reset Layout", self.reset_layout)
-        self.act_engine = A("Choose Engine...", self._pick_engine,
-                            tip="Use a different Unreal Engine install than the .uproject asks for")
-        self.act_engine_reset = A("Use the Project's Engine", self._reset_engine)
+        self.act_project_settings = A("Project Settings...", self.edit_project, "Ctrl+;",
+                                      tip="The Unreal project, export folder and export choices")
+        self.act_reveal_source = A("Reveal Unreal Project", lambda: self._reveal(self.source and self.source.root))
+        self.act_engine = A("Engine for This Machine...", self._pick_engine,
+                            tip="Use a different Unreal Engine install on this computer")
+        self.act_engine_reset = A("Use the Default Engine", self._reset_engine)
         self.act_enable_python = A("Enable Python Plugin...", self._enable_python)
-        self.act_reveal_project = A("Reveal Project", self._reveal_project)
         self.act_readme = A("UE Mesh to GLB Help", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(README))))
         self.act_about = A("About UE Mesh to GLB", self._about)
         self.act_about.setMenuRole(QAction.AboutRole)
@@ -128,9 +150,14 @@ class MainWindow(QMainWindow):
         tb.setToolButtonStyle(Qt.ToolButtonTextOnly)
         tb.setIconSize(QSize(16, 16))
         self.addToolBar(Qt.TopToolBarArea, tb)
-        tb.addAction(self.act_open)
-        tb.addAction(self.act_scan)
-        tb.addSeparator()
+        lead = QWidget(); lead.setFixedWidth(6)
+        tb.addWidget(lead)
+        self.scan_btn = QPushButton("Scan")  # a real button, so it reads as clickable
+        self.scan_btn.setMinimumWidth(90)
+        self.scan_btn.clicked.connect(self.act_scan.trigger)
+        tb.addWidget(self.scan_btn)
+        gap = QWidget(); gap.setFixedWidth(8)
+        tb.addWidget(gap)
         self.search = QLineEdit()
         self.search.setPlaceholderText("Search name or path")
         self.search.setClearButtonEnabled(True)
@@ -152,18 +179,20 @@ class MainWindow(QMainWindow):
         self.export_btn.setMinimumWidth(150)
         self.export_btn.clicked.connect(lambda: self._cancel() if self.is_busy() else self.export())
         tb.addWidget(self.export_btn)
+        trail = QWidget(); trail.setFixedWidth(6)
+        tb.addWidget(trail)
         self.toolbar = tb
 
     def _build_central(self):
-        # plugin banner (only when the user must act)
+        # banner: only when something needs the user's attention
         self.banner = QFrame()
         self.banner.setObjectName("banner")
-        self.banner.setStyleSheet("#banner { background: rgba(208, 138, 0, 0.16); border-radius: 6px; }")
         bl = QHBoxLayout(self.banner); bl.setContentsMargins(10, 6, 10, 6)
         self.banner_text = QLabel("")
         self.banner_text.setWordWrap(True)
-        self.banner_btn = QPushButton("Enable...")
-        self.banner_btn.clicked.connect(self._enable_python)
+        self.banner_btn = QPushButton("")
+        self.banner_btn.clicked.connect(lambda: self._banner_action and self._banner_action())
+        self._banner_action = None
         bl.addWidget(self.banner_text, 1); bl.addWidget(self.banner_btn)
         self.banner.hide()
 
@@ -187,7 +216,7 @@ class MainWindow(QMainWindow):
         self.table.setItemDelegateForColumn(C_CHECK, CheckDelegate(self.table))
         self.header.toggled.connect(self._toggle_shown)
         self.table.selectionModel().currentRowChanged.connect(self._preview_current)
-        self.model.dataChanged.connect(lambda *_: self._update_counts())
+        self.model.dataChanged.connect(self._model_changed)
         self.model.modelReset.connect(self._update_counts)
 
         self.folders = FolderTree()
@@ -195,8 +224,6 @@ class MainWindow(QMainWindow):
         self.preview = GlbPreview(self)
         self.preview.open_btn.hide()  # File > Open GLB in Preview...
         self.preview.setMinimumWidth(300)
-        self.preview.color_slots.toggled.connect(lambda on: self.act_colour.setChecked(on))
-        self.act_colour.setChecked(self.preview.color_slots.isChecked())
 
         self.split = QSplitter(Qt.Horizontal)
         self.split.setObjectName("split")
@@ -221,21 +248,30 @@ class MainWindow(QMainWindow):
         self.welcome_text.setStyleSheet("color: gray;")
         self.welcome_btn = QPushButton("")
         self.welcome_btn.setDefault(True)
-        self.welcome_btn.setMinimumWidth(220)
-        self.welcome_btn.clicked.connect(lambda: self.scan() if self.project_ok else self._pick_project())
+        self.welcome_btn.setMinimumWidth(200)
+        self.welcome_btn.clicked.connect(lambda: self._welcome_actions[0] and self._welcome_actions[0]())
+        self.welcome_btn2 = QPushButton("")
+        self.welcome_btn2.setMinimumWidth(200)
+        self.welcome_btn2.clicked.connect(lambda: self._welcome_actions[1] and self._welcome_actions[1]())
+        self._welcome_actions = (None, None)
         self.recent_label = QLabel("Recent projects")
         self.recent_label.setAlignment(Qt.AlignCenter)
         self.recent_label.setStyleSheet("color: gray; margin-top: 16px;")
         self.recent_list = QListWidget()
-        self.recent_list.setMaximumWidth(560)
+        self.recent_list.setMaximumWidth(620)
         self.recent_list.setFrameShape(QFrame.NoFrame)
-        self.recent_list.setStyleSheet("QListWidget { background: transparent; }")
+        self.recent_list.setStyleSheet("QListWidget { background: transparent; } "
+                                       "QListWidget::item { padding: 5px 8px; border-radius: 5px; }")
+        self.recent_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.recent_list.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.recent_list.setTextElideMode(Qt.ElideMiddle)
+        self.recent_list.setUniformItemSizes(True)
         self.recent_list.setCursor(Qt.PointingHandCursor)
-        self.recent_list.itemActivated.connect(lambda it: self.set_project(it.data(Qt.UserRole)))
-        self.recent_list.itemClicked.connect(lambda it: self.set_project(it.data(Qt.UserRole)))
+        self.recent_list.itemClicked.connect(lambda it: self.open_project(it.data(Qt.UserRole)))
         for w in (self.welcome_title, self.welcome_text):
             wl.addWidget(w)
-        bh = QHBoxLayout(); bh.addStretch(1); bh.addWidget(self.welcome_btn); bh.addStretch(1)
+        bh = QHBoxLayout(); bh.addStretch(1); bh.addWidget(self.welcome_btn); bh.addWidget(self.welcome_btn2)
+        bh.addStretch(1)
         wl.addLayout(bh)
         wl.addWidget(self.recent_label)
         rh = QHBoxLayout(); rh.addStretch(1); rh.addWidget(self.recent_list, 1); rh.addStretch(1)
@@ -257,8 +293,8 @@ class MainWindow(QMainWindow):
         sb = self.statusBar()
         self.status_project = QLabel("")
         self.status_counts = QLabel("")
-        sb.addWidget(self.status_project)
         self.status_counts.setContentsMargins(18, 0, 0, 0)
+        sb.addWidget(self.status_project)
         sb.addWidget(self.status_counts, 1)
         self.progress = QProgressBar()
         self.progress.setMaximumWidth(300)
@@ -287,14 +323,16 @@ class MainWindow(QMainWindow):
     def _build_menus(self):
         mb = self.menuBar()
         f = mb.addMenu("&File")
+        f.addAction(self.act_new)
         f.addAction(self.act_open)
         self.recent_menu = f.addMenu("Open Recent")
+        f.addAction(self.act_close_project)
         f.addSeparator()
         for a in (self.act_scan, self.act_export, self.act_stop):
             f.addAction(a)
         f.addSeparator()
-        f.addAction(self.act_reveal_out)
-        f.addAction(self.act_open_glb)
+        for a in (self.act_reveal_project, self.act_reveal_out, self.act_open_glb):
+            f.addAction(a)
         f.addSeparator()
         f.addAction(self.act_close)
 
@@ -332,16 +370,14 @@ class MainWindow(QMainWindow):
             a.toggled.connect(lambda on, c=c: self.table.setColumnHidden(c, not on))
             cols.addAction(a)
             self.column_actions[c] = a
-        vm.addAction(self.act_colour)
         vm.addSeparator()
         vm.addAction(self.act_reset)
 
         p = mb.addMenu("&Project")
-        for a in (self.act_engine, self.act_engine_reset):
-            p.addAction(a)
+        p.addAction(self.act_project_settings)
         p.addSeparator()
-        p.addAction(self.act_enable_python)
-        p.addAction(self.act_reveal_project)
+        for a in (self.act_reveal_source, self.act_engine, self.act_engine_reset, self.act_enable_python):
+            p.addAction(a)
 
         h = mb.addMenu("&Help")
         h.addAction(self.act_readme)
@@ -386,73 +422,135 @@ class MainWindow(QMainWindow):
         self.qs.setValue("show_sidebar", self.act_sidebar.isChecked())
         self.qs.setValue("show_preview", self.act_preview.isChecked())
 
-    # ================================================================= settings -> core
-    def current_settings(self) -> Settings:
-        return Settings(
-            project_dir=self.project_dir,
-            engine_override=self.engine_override,
-            blender_path=self.qs.value("blender_path", "", str),
-            include_engine_content=self.qs.value("include_engine", False, bool),
-            out_dir=self.out_dir,
-            layout=self.layout,
-            policy=self.policy,
-            keep_fbx=self.qs.value("keep_fbx", False, bool),
-            fbx_dir=self.qs.value("fbx_dir", "", str),
-        )
+    # ================================================================= projects
+    def new_project(self):
+        legacy = "" if self.recent_projects() else self.qs.value("project_dir", "", str)  # from before projects
+        dlg = ProjectDialog(self, "new", source_hint=legacy)
+        dlg.accepted.connect(lambda: self.open_project(str(dlg.project.folder)))
+        self._dialog = dlg
+        dlg.open()
 
-    def _persist(self) -> None:
-        self.qs.setValue("project_dir", self.project_dir)
-        self.qs.setValue("out_dir", self.out_dir)
-        self.qs.setValue("layout", self.layout.value)
-        self.qs.setValue("policy", self.policy.value)
-        self.qs.setValue("engine_override", self.engine_override)
+    def edit_project(self):
+        if self.proj is None:
+            return
+        old_source = self.proj.source_path()
+        dlg = ProjectDialog(self, "edit", project=self.proj)
 
-    def set_output(self, out_dir: str, layout: Layout, policy: CollisionPolicy) -> None:
-        self.out_dir, self.layout, self.policy = out_dir, layout, policy
-        self._persist()
-        self._update_status()
+        def done():
+            if self.save_project():
+                if self.proj.source_path() != old_source:
+                    self.log.appendPlainText(f"Project source changed to {self.proj.source_path()}; scan it again.")
+                self.open_project(str(self.proj.folder))
+        dlg.accepted.connect(done)
+        self._dialog = dlg
+        dlg.open()
+
+    def _pick_project(self):
+        start = str(self.proj.folder.parent) if self.proj else ""
+        p = QFileDialog.getExistingDirectory(self, "Open a project folder (it contains uemesh2glb.json)", start)
+        if p:
+            self.open_project(p)
+
+    def open_project(self, folder: str, quiet: bool = False) -> bool:
+        if self.is_busy():
+            return False
+        try:
+            p = Project.open(folder)
+        except ToolError as e:
+            if not quiet:
+                QMessageBox.warning(self, "Cannot open the project", str(e))
+            return False
+        self._flush_ticks()
+        self.proj = p
+        self.qs.setValue("last_project", str(p.folder))
+        self._add_recent(str(p.folder))
+        self._load_source()
+        meshes = p.scan_meshes
+        self.scan_warnings = p.scan_warnings
+        self.model.set_meshes(meshes)
+        known = {m.asset_path for m in meshes}
+        self.model.set_checked([t for t in p.ticked if t in known], True)
+        self._save_timer.stop()  # loading ticks is not a change to save
+        self.model.set_results({m.asset_path: r for m in meshes if (r := p.result_for(m.asset_path))})
+        self.folders.set_meshes(meshes)
+        self.preview.set_glb(None)
         self._apply_show()
-        self._refresh_preview()
+        self._refresh()
+        return True
 
-    # ================================================================= project
-    def set_project(self, folder: str) -> None:
-        """Make *folder* the current project (validates it, updates title, status, banner and menus)."""
-        folder = (folder or "").strip()
-        changed = folder != self.project_dir
-        self.project_dir = folder
-        self.project, self.project_ok = None, False
-        self.engine_text, self.engine_tip, self.project_error = "", "", ""
-        banner = ""
-        if folder:
-            try:
-                proj = load_project(folder)
-                eng = resolve_engine(proj.engine_association, self.engine_override or None)
-                self.project = proj
-                self.engine_text = f"UE {proj.engine_association or '?'}"
-                self.engine_tip = f"{eng.root} ({eng.source})"
-                state = proj.python_plugin_state
-                self.project_ok = state != "disabled"
-                if state == "disabled":
-                    banner = (f"⚠ {proj.name} disables the Python Editor Script Plugin, which the tool needs to scan "
-                              "and export.")
-                self._add_recent(folder)
-            except ToolError as e:
-                self.project_error = str(e)
-        self.banner_text.setText(banner)
-        self.banner.setVisible(bool(banner))
-        self.setWindowTitle(f"{self.project.name} — UE Mesh to GLB" if self.project else "UE Mesh to GLB")
-        self.act_enable_python.setEnabled(bool(self.project) and self.project.python_plugin_state == "disabled")
-        self.act_reveal_project.setEnabled(self.project is not None)
-        self.act_engine_reset.setEnabled(bool(self.engine_override))
-        if changed:
-            self.scan_warnings = []
-            self.model.set_meshes([])
-            self.folders.set_meshes([])
-            self.preview.set_glb(None)
-        self._persist()
-        self._update_status()
+    def close_project(self):
+        if self.is_busy():
+            return
+        self._flush_ticks()
+        self.proj, self.source, self.source_error = None, None, ""
+        self.qs.setValue("last_project", "")
+        self.scan_warnings = []
+        self.model.set_meshes([])
+        self.folders.set_meshes([])
+        self.preview.set_glb(None)
+        self._refresh()
+
+    def save_project(self) -> bool:
+        """Save the project file; on a conflict with changes made elsewhere, ask what to keep."""
+        if self.proj is None:
+            return False
+        try:
+            self.proj.save()
+            return True
+        except ProjectConflict as e:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle("Project changed elsewhere")
+            box.setText(str(e))
+            keep_mine = box.addButton("Save My Changes", QMessageBox.AcceptRole)
+            box.addButton("Reload", QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is keep_mine:
+                self.proj.save(force=True)
+                return True
+            self.open_project(str(self.proj.folder))
+            return False
+        except ToolError as e:
+            QMessageBox.critical(self, "Could not save the project", str(e))
+            return False
+
+    def _model_changed(self, _tl=None, _br=None, roles=()):
+        if Qt.CheckStateRole in (roles or ()) and self.proj is not None:
+            self._save_timer.start()
         self._update_counts()
 
+    def _save_ticks(self):
+        if self.proj is not None:
+            self.proj.set_ticked(self.model.checked)
+            self.save_project()
+
+    def _flush_ticks(self):
+        if self._save_timer.isActive():
+            self._save_timer.stop()
+            self._save_ticks()
+
+    def _load_source(self):
+        """Read the project's Unreal project and find its engine on this machine."""
+        self.source, self.source_error, self.engine_text, self.engine_tip = None, "", "", ""
+        if self.proj is None:
+            return
+        try:
+            up = self.proj.load_source()
+            eng = resolve_engine(up.engine_association, self._engine_override(up) or None)
+            self.source = up
+            self.engine_text = f"UE {up.engine_association or '?'}"
+            self.engine_tip = f"{up.uproject}\nEngine: {eng.root} ({eng.source})"
+        except ToolError as e:
+            self.source_error = str(e)
+
+    def _engine_override(self, up=None) -> str:
+        up = up or self.source
+        return self.qs.value(f"engines/{up.engine_association}", "", str) if up is not None else ""
+
+    def can_scan(self) -> bool:
+        return self.source is not None and self.source.python_plugin_state != "disabled"
+
+    # ---- recent projects
     def _add_recent(self, folder: str) -> None:
         recent = [r for r in _list(self.qs.value("recent_projects")) if r != folder]
         recent.insert(0, folder)
@@ -471,13 +569,14 @@ class MainWindow(QMainWindow):
         for folder in recent:
             name = Path(folder).name or folder
             a = self.recent_menu.addAction(f"{name}  —  {folder}")
-            a.triggered.connect(lambda _=False, f=folder: self.set_project(f))
-            it = QListWidgetItem(f"{name}    {folder}")
+            a.triggered.connect(lambda _=False, f=folder: self.open_project(f))
+            it = QListWidgetItem(f"{name}   —   {folder.replace(str(Path.home()), '~', 1)}")
             it.setData(Qt.UserRole, folder)
             it.setToolTip(folder)
             self.recent_list.addItem(it)
-        rows = max(1, len(recent))
-        self.recent_list.setFixedHeight(rows * (self.recent_list.sizeHintForRow(0) if recent else 20) + 6)
+        row = self.recent_list.sizeHintForRow(0) if recent else 0
+        self.recent_list.setFixedHeight(max(row, self.recent_list.fontMetrics().height() + 12) * max(1, len(recent))
+                                        + 4)
         if recent:
             self.recent_menu.addSeparator()
             self.recent_menu.addAction("Clear Menu", self._clear_recent)
@@ -486,53 +585,56 @@ class MainWindow(QMainWindow):
     def _clear_recent(self):
         self.qs.setValue("recent_projects", [])
         self._rebuild_recent()
-        self._update_counts()
+        self._refresh()
 
-    def _pick_project(self):
-        p = QFileDialog.getExistingDirectory(self, "Open the folder that contains the .uproject", self.project_dir)
-        if p:
-            self.set_project(p)
-
+    # ---- engine / plugin
     def _pick_engine(self):
-        p = QFileDialog.getExistingDirectory(self, "Choose the Unreal Engine folder (it contains 'Engine')",
-                                             self.engine_override)
+        if self.source is None:
+            return
+        p = QFileDialog.getExistingDirectory(
+            self, f"Choose the Unreal Engine {self.source.engine_association} folder on this computer "
+                  "(it contains 'Engine')", self._engine_override())
         if p:
-            self.engine_override = p
-            self.set_project(self.project_dir)
+            self.qs.setValue(f"engines/{self.source.engine_association}", p)
+            self._load_source()
+            self._refresh()
 
     def _reset_engine(self):
-        self.engine_override = ""
-        self.set_project(self.project_dir)
+        if self.source is not None:
+            self.qs.remove(f"engines/{self.source.engine_association}")
+            self._load_source()
+            self._refresh()
 
-    def _reveal_project(self):
-        if self.project is not None:
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.project.root)))
+    def _reveal(self, path):
+        if path:
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def _enable_python(self):
-        proj = self.project
-        if proj is None or proj.python_plugin_state != "disabled":
+        up = self.source
+        if up is None or up.python_plugin_state != "disabled":
             return
-        if editor_running_on_project(proj.uproject):
+        if editor_running_on_project(up.uproject):
             QMessageBox.warning(self, "Close Unreal first",
-                                f"The Unreal Editor appears to be open on {proj.name}. Close it, then try again, "
+                                f"The Unreal Editor appears to be open on {up.name}. Close it, then try again, "
                                 "so it does not overwrite the change.")
             return
         answer = QMessageBox.question(
             self, "Enable the Python plugin?",
-            f"Turn on the Python Editor Script Plugin in {proj.uproject.name}?\n\n"
+            f"Turn on the Python Editor Script Plugin in {up.uproject.name}?\n\n"
             "This is the same change as enabling it in Unreal's Plugins window. The plugin will then also load when "
             "you open the project in Unreal. The current file is kept as a backup next to it.",
             QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Yes)
         if answer != QMessageBox.Yes:
             return
         try:
-            backup = enable_python_plugin(proj)
+            backup = enable_python_plugin(up)
         except ToolError as e:
             QMessageBox.critical(self, "Could not enable the plugin", str(e))
             return
-        self.log.appendPlainText(f"Enabled the Python Editor Script Plugin in {proj.uproject} "
+        self.log.appendPlainText(f"Enabled the Python Editor Script Plugin in {up.uproject} "
                                  f"(original saved as {backup.name}).")
-        self.set_project(self.project_dir)
+        self._load_source()
+        self._refresh()
 
     def open_settings(self):
         SettingsDialog(self.qs, self).exec()
@@ -581,11 +683,9 @@ class MainWindow(QMainWindow):
 
     def set_shown_checked(self, state: bool):
         self.model.set_checked(self.proxy.shown_paths(), state)
-        self._update_counts()
 
     def _untick_all(self):
         self.model.set_checked(list(self.model.checked), False)
-        self._update_counts()
 
     def _selected_paths(self) -> list[str]:
         rows = {self.proxy.mapToSource(i).row() for i in self.table.selectionModel().selectedRows()}
@@ -601,25 +701,55 @@ class MainWindow(QMainWindow):
         if paths:
             QApplication.clipboard().setText("\n".join(paths))
 
-    # ================================================================= status
-    def _update_status(self):
-        if self.project:
-            self.status_project.setText(f"{self.project.name} · {self.engine_text}")
-            self.status_project.setToolTip(self.engine_tip)
-        else:
-            self.status_project.setText("")
-        if self.out_dir:
-            self.out_link.setText(f"Output: {self._short(self.out_dir)}")
-            self.out_link.setToolTip(f"{self.out_dir}\nClick to reveal it.")
-        else:
-            self.out_link.setText("Output: not chosen")
-            self.out_link.setToolTip("Chosen when you export.")
-        self._update_actions()
+    # ================================================================= status / banner / welcome
+    def _refresh(self):
+        self._update_title_status()
+        self._update_banner()
+        self._update_counts()
 
-    @staticmethod
-    def _short(path: str, keep: int = 2) -> str:
-        parts = Path(path).parts
-        return path if len(parts) <= keep + 1 else "…/" + "/".join(parts[-keep:])
+    def _update_title_status(self):
+        p = self.proj
+        self.setWindowTitle(f"{p.name} — UE Mesh to GLB" if p else "UE Mesh to GLB")
+        if p is None:
+            self.status_project.setText("")
+            self.out_link.setText("")
+            self.out_link.hide()
+            return
+        src = f"{self.source.name} ({self.engine_text})" if self.source else "Unreal project not found"
+        scanned = f" · scanned {ago(p.scanned_at)}" if p.scanned_at else " · not scanned yet"
+        self.status_project.setText(f"{p.name} · {src}{scanned}")
+        self.status_project.setToolTip(f"Project: {p.folder}\n" + (self.engine_tip or self.source_error))
+        try:
+            rel = p.export_dir.relative_to(p.folder).as_posix()
+            self.out_link.setText(f"Exports: {rel if rel != '.' else p.name}/")
+            self.out_link.setToolTip(f"{p.export_dir}\nClick to reveal it.")
+        except (ValueError, ToolError):
+            self.out_link.setText("")
+        self.out_link.show()
+
+    def _set_banner(self, text: str = "", button: str = "", action=None, level: str = WARN):
+        self.banner_text.setText(text)
+        self.banner_btn.setText(button)
+        self.banner_btn.setVisible(bool(button))
+        self._banner_action = action
+        colour = "rgba(208, 138, 0, 0.16)" if level == WARN else "rgba(80, 140, 230, 0.14)"
+        self.banner.setStyleSheet(f"#banner {{ background: {colour}; border-radius: 6px; }}")
+        self.banner.setVisible(bool(text))
+
+    def _update_banner(self):
+        p = self.proj
+        if p is None:
+            self._set_banner()
+        elif self.source is None:
+            self._set_banner(f"⚠ {self.source_error}", "Project Settings...", self.edit_project)
+        elif self.source.python_plugin_state == "disabled":
+            self._set_banner(f"⚠ {self.source.name} disables the Python Editor Script Plugin, which the tool needs "
+                             "to scan and export.", "Enable...", self._enable_python)
+        elif p.scanned_at is not None and p.content_changed_since_scan():
+            self._set_banner(f"ⓘ {self.source.name}'s content has changed since the last scan "
+                             f"({ago(p.scanned_at)}).", "Rescan", self.scan, INFO)
+        else:
+            self._set_banner()
 
     def _update_counts(self):
         total, shown, ticked = len(self.model.meshes), self.proxy.rowCount(), len(self.model.checked)
@@ -636,34 +766,47 @@ class MainWindow(QMainWindow):
         self._update_welcome()
         self._update_actions()
 
+    def _set_welcome(self, title, text, b1=("", None), b2=("", None), recent=False):
+        self.welcome_title.setText(title)
+        self.welcome_text.setText(text)
+        for btn, (label, _) in ((self.welcome_btn, b1), (self.welcome_btn2, b2)):
+            btn.setText(label)
+            btn.setVisible(bool(label))
+        self._welcome_actions = (b1[1], b2[1])
+        show_recent = recent and bool(self.recent_projects())
+        self.recent_label.setVisible(show_recent)
+        self.recent_list.setVisible(show_recent)
+
     def _update_welcome(self):
         has_meshes = bool(self.model.meshes)
+        self.search.setEnabled(has_meshes)  # nothing to search or filter yet
+        self.show_box.setEnabled(has_meshes)
         self.pages.setCurrentWidget(self.split if has_meshes else self.welcome)
         if has_meshes:
             return
-        recent = self.recent_projects()
-        show_recent = bool(recent) and not self.is_busy()
-        self.recent_label.setVisible(show_recent)
-        self.recent_list.setVisible(show_recent)
-        self.welcome_btn.setVisible(not self.is_busy())
+        p = self.proj
         if self.is_busy():
-            self.welcome_title.setText(f"Scanning {self.project.name}..." if self.project else "Working...")
-            self.welcome_text.setText("Unreal is starting in the background. The first scan of a project can take "
-                                      "a few minutes while shaders and caches load.")
-        elif self.project_ok:
-            self.welcome_title.setText(self.project.name)
-            self.welcome_text.setText(f"{self.engine_text} · {self.project.root}\n"
-                                      "Scan the project to list its Static Meshes.")
-            self.welcome_btn.setText("Scan Project")
-        elif self.project is not None:
-            self.welcome_title.setText(self.project.name)
-            self.welcome_text.setText("Enable the Python Editor Script Plugin (banner above) to scan this project.")
-            self.welcome_btn.setText("Open Another Project...")
+            self._set_welcome(f"Scanning {self.source.name if self.source else ''}...",
+                              "Unreal is starting in the background. The first scan of a project can take a few "
+                              "minutes while shaders and caches load.")
+        elif p is None:
+            self._set_welcome("UE Mesh to GLB",
+                              "A project remembers which Unreal project to export from, your settings, and the "
+                              "exported .glb files.\nCreate one, or open an existing project folder.",
+                              ("New Project...", self.new_project), ("Open Project...", self._pick_project),
+                              recent=True)
+        elif self.source is None:
+            self._set_welcome(p.name, self.source_error, ("Project Settings...", self.edit_project))
+        elif not self.can_scan():
+            self._set_welcome(p.name, "Enable the Python Editor Script Plugin (banner above) to scan "
+                                      f"{self.source.name}.")
+        elif p.scanned_at is not None:
+            self._set_welcome(p.name, f"The last scan of {self.source.name} found no Static Meshes.",
+                              ("Scan Again", self.scan))
         else:
-            self.welcome_title.setText("UE Mesh to GLB")
-            self.welcome_text.setText(self.project_error or
-                                      "Open an Unreal project to list its Static Meshes and export them to .glb.")
-            self.welcome_btn.setText("Open Project...")
+            self._set_welcome(p.name, f"Scan {self.source.name} ({self.engine_text}) to list its Static Meshes.\n"
+                                      f"Exports go to the project's {self.out_link.text()[9:] or 'export folder'}.",
+                              ("Scan Source", self.scan))
 
     def is_busy(self) -> bool:
         return self._running
@@ -672,14 +815,28 @@ class MainWindow(QMainWindow):
         """Enable each command only when it can run, and say why not in its tooltip."""
         if not hasattr(self, "export_btn"):
             return  # still building the window
-        busy = self.is_busy()
-        self.act_scan.setEnabled(self.project_ok and not busy)
-        self.act_scan.setToolTip("Scan the project for Static Meshes" if self.project_ok else
-                                 "Enable the Python Editor Script Plugin first." if self.project is not None else
-                                 "Open an Unreal project first.")
+        busy, has = self.is_busy(), self.proj is not None
+        self.act_new.setEnabled(not busy)
         self.act_open.setEnabled(not busy)
+        self.act_close_project.setEnabled(has and not busy)
+        self.act_project_settings.setEnabled(has and not busy)
+        self.act_reveal_project.setEnabled(has)
+        self.act_reveal_out.setEnabled(has)
+        self.act_reveal_source.setEnabled(self.source is not None)
+        self.act_engine.setEnabled(self.source is not None and not busy)
+        self.act_engine_reset.setEnabled(bool(self._engine_override()))
+        self.act_enable_python.setEnabled(self.source is not None and self.source.python_plugin_state == "disabled")
+        self.act_scan.setEnabled(self.can_scan() and not busy)
+        self.act_scan.setToolTip("List the Unreal project's Static Meshes" if self.can_scan() else
+                                 "Open a project first." if not has else
+                                 "Choose the Unreal project in Project Settings." if self.source is None else
+                                 "Enable the Python Editor Script Plugin first.")
+        self.scan_btn.setEnabled(self.act_scan.isEnabled())
+        self.scan_btn.setToolTip(f"{self.act_scan.toolTip()} "
+                                 f"({self.act_scan.shortcut().toString(QKeySequence.NativeText)})" if self.act_scan.isEnabled() else
+                                 self.act_scan.toolTip())
         n = len(self.model.checked)
-        self.act_export.setEnabled(bool(n) and not busy)
+        self.act_export.setEnabled(bool(n) and self.can_scan() and not busy)
         self.act_stop.setEnabled(busy)
         self.act_settings.setEnabled(not busy)
         if busy:
@@ -690,9 +847,8 @@ class MainWindow(QMainWindow):
         else:
             self.export_btn.setText(f"Export {n} Mesh{'es' if n != 1 else ''}..." if n else "Export...")
             self.export_btn.setDefault(True)
-            self.export_btn.setEnabled(bool(n))
+            self.export_btn.setEnabled(self.act_export.isEnabled())
             self.export_btn.setToolTip("" if n else "Tick the meshes to export first.")
-        self.act_reveal_out.setEnabled(bool(self.out_dir))
 
     # ================================================================= preview
     def _preview_current(self, current, _previous=None):
@@ -702,31 +858,23 @@ class MainWindow(QMainWindow):
         self.preview.set_glb(self.glb_for(mesh) or "", mesh.name)
 
     def glb_for(self, mesh: MeshInfo) -> str | None:
-        """The GLB to preview: the one this session exported, else one already in the output folder from an
-        earlier export (where the chosen layout puts it, then where the other layout would)."""
-        if mesh.asset_path in self.model.glb:
-            return self.model.glb[mesh.asset_path]
-        if not self.out_dir:
-            return None
-        first = self.layout
-        for layout in (first, Layout.KEEP if first == Layout.FLAT else Layout.FLAT):
-            p = Path(self.out_dir) / relative_target(mesh, layout)
-            if p.is_file():
-                return str(p)
-        return None
-
-    def _refresh_preview(self):
-        if hasattr(self, "table"):
-            self._preview_current(self.table.currentIndex())
+        return self.proj.glb_for(mesh.asset_path) if self.proj is not None else None
 
     def _open_out(self):
-        if self.out_dir and Path(self.out_dir).is_dir():
-            QDesktopServices.openUrl(QUrl.fromLocalFile(self.out_dir))
+        if self.proj is None:
+            return
+        d = self.proj.export_dir
+        if d.is_dir():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(d)))
         else:
-            QMessageBox.information(self, "Output folder", "The output folder does not exist yet. "
-                                                           "It is created by the first export.")
+            QMessageBox.information(self, "Export folder", "The export folder does not exist yet. It is created by "
+                                                           "the first export.")
 
     # ================================================================= jobs
+    def current_settings(self) -> Settings:
+        return self.proj.pipeline_settings(blender_path=self.qs.value("blender_path", "", str),
+                                           engine_override=self._engine_override())
+
     def _busy(self, busy: bool):
         self._running = busy
         if not busy:
@@ -760,11 +908,10 @@ class MainWindow(QMainWindow):
             self.worker.cancel()
 
     def scan(self):
-        if not self.project_ok or self.is_busy():
+        if not self.can_scan() or self.is_busy():
             return
-        self._persist()
         s = self.current_settings()
-        self.log.appendPlainText("--- Scan ---")
+        self.log.appendPlainText(f"--- Scan {self.source.name} ---")
         w = Worker(lambda cb, ev: scan_project(s, cb, ev), self)
         w.kind = "scan"
         w.result.connect(self._scan_done)
@@ -772,26 +919,37 @@ class MainWindow(QMainWindow):
 
     def _scan_done(self, result):
         meshes, warnings = result
-        self.scan_warnings = list(warnings)
-        self.model.set_meshes(meshes)
-        self.folders.set_meshes(meshes)
-        self._apply_show()
+        p = self.proj
+        p.record_scan(meshes, warnings)
+        adopted = p.adopt_existing(meshes)
+        if adopted:
+            self.log.appendPlainText(f"Found {adopted} GLB(s) from earlier exports in {p.export_dir}.")
+        self.save_project()
+        self._running = False  # the worker is done with its result; reopening must not see it as busy
+        self.open_project(str(p.folder))  # reload everything from the saved project
 
     def export(self):
         meshes = self.model.selected_meshes()
-        if not meshes or self.is_busy():
+        if not meshes or self.is_busy() or self.proj is None:
             return
-        self.sheet = ExportSheet(self, meshes, self.out_dir, self.layout, self.policy)
+        s = self.proj.settings
+        self.sheet = ExportSheet(self, meshes, self.proj.export_dir, s.layout, s.if_exists)
         self.sheet.accepted.connect(lambda: self.run_export(self.sheet))
         self.sheet.open()  # a sheet on macOS; the window stays visible behind it
 
     def run_export(self, sheet: ExportSheet):
-        self.set_output(sheet.out_dir(), sheet.layout(), sheet.policy())
+        s = self.proj.settings
+        s.layout, s.if_exists = sheet.layout(), sheet.policy()
+        self.proj.set_settings(s)
+        self._save_timer.stop()
+        self.proj.set_ticked(self.model.checked)
+        if not self.save_project():
+            return
         meshes = sheet.meshes
-        s = self.current_settings()
-        self.model.clear_results()
-        self.log.appendPlainText(f"--- Export {len(meshes)} mesh(es) to {s.out_dir} ---")
-        w = Worker(lambda cb, ev: export_meshes(s, meshes, cb, ev), self)
+        settings = self.current_settings()
+        self.model.clear_results_for(m.asset_path for m in meshes)
+        self.log.appendPlainText(f"--- Export {len(meshes)} mesh(es) to {settings.out_dir} ---")
+        w = Worker(lambda cb, ev: export_meshes(settings, meshes, cb, ev), self)
         w.kind = "export"
         w.status.connect(self.model.set_status)
         w.verified.connect(self.model.set_verified)
@@ -799,9 +957,8 @@ class MainWindow(QMainWindow):
         self._start(w, "Exporting")
 
     def _export_done(self, results):
-        for r in results:
-            if r.status == "converted" and r.glb_path:
-                self.model.glb[r.mesh.asset_path] = r.glb_path
+        self.proj.record_export(results)
+        self.save_project()
         self._preview_current(self.table.currentIndex())
         self._apply_show()
         text = format_summary(results)
@@ -814,7 +971,7 @@ class MainWindow(QMainWindow):
         if s["failed"] or s["mismatches"] or s["warnings"]:
             box.setInformativeText("Choose View › Show › Problems only to list them.")
         box.setDetailedText(text)
-        open_b = box.addButton("Reveal Output Folder", QMessageBox.ActionRole)
+        open_b = box.addButton("Reveal Export Folder", QMessageBox.ActionRole)
         box.addButton(QMessageBox.Close)
         box.exec()
         if box.clickedButton() is open_b:
@@ -824,7 +981,7 @@ class MainWindow(QMainWindow):
         if self.worker and self.worker.isRunning():
             self.worker.cancel()
             self.worker.wait(15000)
-        self._persist()
+        self._flush_ticks()
         self._save_layout()
         super().closeEvent(e)
 

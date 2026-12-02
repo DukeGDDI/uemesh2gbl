@@ -84,7 +84,6 @@ def test_slot_colours_stay_distinct_past_the_palette():
 
 
 def test_preview_uses_tinted_copy_and_leaves_glb_alone(app, tmp_path):
-    from PySide6.QtCore import QUrl
     from ue_mesh_to_glb.ui.preview import GlbPreview
     glb = tmp_path / "SM_Car.glb"
     src = _with_materials(["Body", "Glass"])
@@ -96,7 +95,4 @@ def test_preview_uses_tinted_copy_and_leaves_glb_alone(app, tmp_path):
         shown = w.root.property("source").toLocalFile()
         assert shown != str(glb) and shown.endswith("SM_Car.glb")
     assert glb.read_bytes() == src
-    w.color_slots.setChecked(False)
-    assert w.legend() == []
-    if w.root is not None:
-        assert w.root.property("source") == QUrl.fromLocalFile(str(glb))
+    assert not hasattr(w, "color_slots")  # always coloured: not an option

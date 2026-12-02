@@ -110,7 +110,7 @@ class MeshResult:
 
 @dataclass
 class Settings:
-    project_dir: str = ""
+    source: str = ""  # the Unreal project: its folder or its .uproject
     engine_override: str = ""
     blender_path: str = ""
     include_engine_content: bool = False
