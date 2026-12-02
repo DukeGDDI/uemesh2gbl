@@ -355,7 +355,7 @@ def end_card() -> QImage:
     img, p = canvas()
     text(p, (0, 300, W, 120), "UE Mesh to GLB", 92, weight=QFont.Bold)
     text(p, (0, 430, W, 60), "Unreal Static Meshes → verified .glb files", 38, "#9ca3af")
-    text(p, (0, 560, W, 60), "github.com/ra9r/ue-mesh-to-gbl", 34, "#60a5fa", family=MONO)
+    text(p, (0, 560, W, 60), "github.com/DukeGDDI/uemesh2gbl", 34, "#60a5fa", family=MONO)
     p.end()
     return img
 
