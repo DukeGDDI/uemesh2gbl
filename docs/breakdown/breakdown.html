@@ -34,8 +34,23 @@
   .tag { display: inline-block; font-size: 8pt; font-weight: 600; padding: 0 5px; border-radius: 3px; color: #fff; }
   .t-ok { background: var(--ok); } .t-part { background: var(--warn); } .t-no { background: var(--fail); }
   .cover { height: 9.3in; display: flex; flex-direction: column; }
+  .cover figure img { width: 84%; margin: 0 auto; }
+  .cover figcaption { width: 84%; margin: 3pt auto 0; }
   .cover .kicker { text-transform: uppercase; letter-spacing: 1.5px; font-size: 9pt; color: var(--accent); font-weight: 700; margin-bottom: 8pt; }
-  .cover .sub { font-size: 13pt; color: var(--mute); margin-bottom: 16pt; max-width: 6in; }
+  .cover .sub { font-size: 13pt; color: var(--mute); margin-bottom: 10pt; max-width: 6in; }
+  .video { display: flex; align-items: center; gap: 12pt; background: #111827; color: #fff; border-radius: 6px;
+           padding: 9pt 14pt; margin: 0 0 12pt; text-decoration: none; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .video .play { flex: none; width: 30pt; height: 30pt; border-radius: 50%; background: #e11d48; display: flex; align-items: center; justify-content: center; }
+  .video .play i { display: block; width: 0; height: 0; border-left: 11pt solid #fff; border-top: 7pt solid transparent; border-bottom: 7pt solid transparent; margin-left: 3pt; }
+  .video b { display: block; font-size: 13pt; }
+  .video .thumb { position: relative; flex: none; width: 150pt; }
+  .video .thumb img { width: 150pt; display: block; border-radius: 4px; }
+  .video .thumb .play { position: absolute; right: 5pt; bottom: 5pt; width: 22pt; height: 22pt; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .video .thumb .play i { border-left-width: 8pt; border-top-width: 5pt; border-bottom-width: 5pt; margin-left: 2pt; }
+  .video small { display: block; color: #cbd5e1; font-size: 9.5pt; margin: 2pt 0 4pt; }
+  .byline { font-size: 12pt; margin: -6pt 0 12pt; }
+  .byline b { font-size: 13pt; }
+  .video span { font: 10pt Menlo, monospace; color: #93c5fd; }
   .cover .facts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8pt; margin: 14pt 0 0; }
   .fact { border-top: 2px solid var(--ink); padding-top: 4pt; }
   .fact b { display: block; font-size: 17pt; line-height: 1.1; }
@@ -54,6 +69,8 @@
   <div class="kicker">Final project breakdown · December 2026 · individual project</div>
   <h1>ue-mesh-to-glb</h1>
   <div class="sub">A desktop tool that exports the 3D models (Static Meshes) of an Unreal Engine project as <code>.glb</code> files, and checks every file it writes. This document covers how and why it was built.</div>
+  <div class="byline"><b>Rodney Aiglstorfer</b> <span class="mute">· Technical Art Final</span></div>
+  <a class="video" href="https://youtu.be/rUunvoHXqoQ"><div class="thumb"><img src="img/video_thumbnail.jpg" alt="Demo video thumbnail"><div class="play"><i></i></div></div><div><b>Watch the demo video</b><small>A real scan, export, check and 3D preview, narrated</small><span>https://youtu.be/rUunvoHXqoQ</span></div></a>
   <figure style="margin:0">
     <img src="img/02_preview.jpg" alt="Main window with mesh list and 3D preview">
     <figcaption>The finished app on a real Unreal 5.8 project (282 meshes). The selected bridge was exported through Unreal → FBX → Blender → GLB, then checked. The preview colours each of its four material slots.</figcaption>
