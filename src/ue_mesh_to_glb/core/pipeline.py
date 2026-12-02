@@ -17,7 +17,7 @@ from .errors import Cancelled, PipelineError
 from .models import MeshInfo, MeshResult, Settings, VerifyResult
 from .outputs import plan_outputs
 from .procs import ProcResult, run_process
-from .project import (Project, editor_running_on_project, load_project, require_python_plugin)
+from .project import (PYTHON_PLUGIN, Project, editor_running_on_project, load_project, require_python_plugin)
 from .verify import verify_mesh
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent / "scripts"
@@ -44,8 +44,10 @@ class Environment:
 
 # ---------------------------------------------------------------- command lines
 
-def build_unreal_command(editor_cmd: Path, uproject: Path, script: Path, log_file: Path) -> list[str]:
-    """The .uproject path MUST be absolute or the editor exits with 'Project file not found'."""
+def build_unreal_command(editor_cmd: Path, uproject: Path, script: Path, log_file: Path,
+                         enable_plugins: Sequence[str] = ()) -> list[str]:
+    """The .uproject path MUST be absolute or the editor exits with 'Project file not found'.
+    *enable_plugins* are turned on for this run only (-EnablePlugins); the .uproject is not changed."""
     uproject = Path(uproject)
     if not uproject.is_absolute():
         raise ValueError(f"uproject path must be absolute, got {uproject}")
@@ -56,7 +58,13 @@ def build_unreal_command(editor_cmd: Path, uproject: Path, script: Path, log_fil
         f"-ExecCmds=py {script_arg}",
         "-unattended", "-nopause", "-nosplash", "-NullRHI", "-log",
         f"-ABSLOG={log_file}",
-    ]
+    ] + ([f"-EnablePlugins={','.join(enable_plugins)}"] if enable_plugins else [])
+
+
+def run_only_plugins(project: Project) -> list[str]:
+    """Plugins to enable with -EnablePlugins for the tool's own Unreal run: Python, when the .uproject does not
+    mention it. (Unreal ignores the flag for a plugin the .uproject explicitly disables.)"""
+    return [PYTHON_PLUGIN] if project.python_plugin_state == "absent" else []
 
 
 def build_blender_command(blender: str, script: Path, fbx_dir: Path, mapping: Path) -> list[str]:
@@ -128,7 +136,12 @@ def _run_unreal(env: Environment, script_name: str, job: dict, work: Path, setti
     job_path = work / "job.json"
     job_path.write_text(json.dumps(job), encoding="utf-8")
     log_file = work / "unreal.log"
-    cmd = build_unreal_command(env.engine.editor_cmd, env.project.uproject, SCRIPTS_DIR / script_name, log_file)
+    extra = run_only_plugins(env.project)
+    if extra:
+        cb.log("The project does not list the Python Editor Script Plugin; enabling it for this run only "
+               "(the .uproject is not changed).")
+    cmd = build_unreal_command(env.engine.editor_cmd, env.project.uproject, SCRIPTS_DIR / script_name, log_file,
+                               enable_plugins=extra)
     cb.log("Launching Unreal Engine (first launch can take several minutes while shaders and caches load)...")
     cb.log("$ " + " ".join(cmd))
     tail: deque[str] = deque(maxlen=25)

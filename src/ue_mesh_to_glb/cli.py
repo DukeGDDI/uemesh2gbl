@@ -2,6 +2,7 @@
 
   ue-mesh-to-glb scan   --project DIR [--engine DIR] [--include-engine-content] [--json FILE]
   ue-mesh-to-glb export --project DIR --out DIR (--all | --select PATTERN ...) [--scan-json FILE] [options]
+  ue-mesh-to-glb enable-python --project DIR   (turn on the Python Editor Script Plugin in the .uproject)
 """
 from __future__ import annotations
 
@@ -17,14 +18,16 @@ from .core.errors import Cancelled, ToolError
 from .core.models import CollisionPolicy, Layout, MeshInfo, Settings
 from .core.outputs import plan_outputs
 from .core.pipeline import (SCRIPTS_DIR, Callbacks, build_blender_command, build_unreal_command, export_meshes,
-                            format_summary, load_environment, scan_project, summarize)
+                            format_summary, load_environment, run_only_plugins, scan_project, summarize)
+from .core.project import enable_python_plugin, load_project
 
 
 def _common(p: argparse.ArgumentParser) -> None:
     p.add_argument("--project", required=True, help="folder containing the .uproject (or the .uproject itself)")
     p.add_argument("--engine", default="", help="Unreal Engine root (overrides EngineAssociation and $UE_ROOT)")
     p.add_argument("--include-engine-content", action="store_true", help="also scan engine and plugin content")
-    p.add_argument("--skip-plugin-check", action="store_true", help="do not require PythonScriptPlugin in the .uproject")
+    p.add_argument("--skip-plugin-check", action="store_true",
+                   help="run even if the .uproject explicitly disables PythonScriptPlugin")
     p.add_argument("--dry-run", action="store_true", help="print the commands that would run; launch nothing")
 
 
@@ -48,6 +51,10 @@ def build_parser() -> argparse.ArgumentParser:
     ex.add_argument("--scan-json", help="use a previous scan result instead of scanning again")
     ex.add_argument("--blender", default="", help="path to Blender (auto-detected if omitted)")
     ex.add_argument("--keep-fbx", metavar="DIR", help="keep the intermediate FBX files in this folder")
+
+    en = sub.add_parser("enable-python", help="enable the Python Editor Script Plugin in the .uproject "
+                                              "(the original is kept as .uproject.bak)")
+    en.add_argument("--project", required=True, help="folder containing the .uproject (or the .uproject itself)")
     return ap
 
 
@@ -88,6 +95,14 @@ def print_table(meshes: list[MeshInfo]) -> None:
 
 def run(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.cmd == "enable-python":
+        proj = load_project(args.project)
+        if proj.python_plugin_enabled:
+            print(f"{proj.uproject.name} already enables the Python Editor Script Plugin.")
+            return 0
+        backup = enable_python_plugin(proj)
+        print(f"Enabled the Python Editor Script Plugin in {proj.uproject} (original saved as {backup.name}).")
+        return 0
     settings = settings_from_args(args)
     cb = Callbacks(log=lambda s: print(s, file=sys.stderr, flush=True),
                    status=lambda m, st, msg: print(f"[{st:9}] {m.name}" + (f": {msg}" if msg else ""), flush=True))
@@ -97,7 +112,8 @@ def run(argv: list[str] | None = None) -> int:
         if args.dry_run:
             env = load_environment(settings)
             print("$", " ".join(build_unreal_command(env.engine.editor_cmd, env.project.uproject,
-                                                       SCRIPTS_DIR / "unreal_scan.py", Path("<tmp>/unreal.log"))))
+                                                       SCRIPTS_DIR / "unreal_scan.py", Path("<tmp>/unreal.log"),
+                                                       run_only_plugins(env.project))))
             return 0
         meshes, _ = scan_project(settings, cb, cancel)
         print_table(meshes)
@@ -117,7 +133,8 @@ def run(argv: list[str] | None = None) -> int:
         env = load_environment(settings)
         print("No --scan-json given; a real run would scan first with:")
         print("$", " ".join(build_unreal_command(env.engine.editor_cmd, env.project.uproject,
-                                                   SCRIPTS_DIR / "unreal_scan.py", Path("<tmp>/unreal.log"))))
+                                                   SCRIPTS_DIR / "unreal_scan.py", Path("<tmp>/unreal.log"),
+                                                   run_only_plugins(env.project))))
         return 0
     else:
         meshes, _ = scan_project(settings, cb, cancel)
@@ -133,7 +150,8 @@ def run(argv: list[str] | None = None) -> int:
         for p in plan_outputs(chosen, Path(settings.out_dir).resolve(), settings.layout, settings.policy):
             print(f"  {p.mesh.asset_path} -> {p.path or 'SKIPPED'} {('(' + p.note + ')') if p.note else ''}")
         print("$", " ".join(build_unreal_command(env.engine.editor_cmd, env.project.uproject,
-                                                   SCRIPTS_DIR / "unreal_export.py", Path("<tmp>/unreal.log"))))
+                                                   SCRIPTS_DIR / "unreal_export.py", Path("<tmp>/unreal.log"),
+                                                   run_only_plugins(env.project))))
         print("$", " ".join(build_blender_command(blender, SCRIPTS_DIR / "blender_fbx_to_glb.py", Path("<tmp>/fbx"), Path("<tmp>/mapping.json"))))
         return 0
 

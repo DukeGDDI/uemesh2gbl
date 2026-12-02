@@ -18,6 +18,7 @@ pytestmark = pytest.mark.skipif(os.name == "nt", reason="fake tools are shell sc
 
 FAKE_UE = '''
 import json, os, sys
+print("LogInit: ARGS " + " ".join(sys.argv[1:]))
 job = json.load(open(os.environ["UE_MESH2GLB_JOB"]))
 if "assets" in job:
     os.makedirs(job["out_dir"], exist_ok=True)
@@ -106,11 +107,32 @@ def test_flat_layout_collision_skip(env, tmp_path):
     assert (tmp_path / "out" / "SM_One.glb").exists()
 
 
-def test_missing_python_plugin_stops_early(env):
+def _scan_args(env):
+    from ue_mesh_to_glb.core.pipeline import Callbacks
+    lines = []
+    meshes, _ = scan_project(env, Callbacks(log=lines.append))
+    return meshes, next(l for l in lines if l.startswith("LogInit: ARGS ")), lines
+
+
+def test_enabled_python_plugin_needs_no_flag(env):
+    meshes, args, _ = _scan_args(env)
+    assert meshes and "-EnablePlugins" not in args
+
+
+def test_unlisted_python_plugin_is_enabled_for_the_run_only(env):
     proj = Path(env.project_dir) / "Proj.uproject"
     proj.write_text(json.dumps({"EngineAssociation": "5.7"}))
+    meshes, args, lines = _scan_args(env)
+    assert meshes and "-EnablePlugins=PythonScriptPlugin" in args
+    assert any("for this run only" in l for l in lines)
+    assert json.loads(proj.read_text()) == {"EngineAssociation": "5.7"}  # project untouched
+
+
+def test_disabled_python_plugin_stops_early(env):
+    proj = Path(env.project_dir) / "Proj.uproject"
+    proj.write_text(json.dumps({"EngineAssociation": "5.7", "Plugins": [{"Name": "PythonScriptPlugin", "Enabled": False}]}))
     from ue_mesh_to_glb.core.errors import ProjectError
-    with pytest.raises(ProjectError, match="Python Editor Script"):
+    with pytest.raises(ProjectError, match="explicitly disables"):
         scan_project(env)
 
 

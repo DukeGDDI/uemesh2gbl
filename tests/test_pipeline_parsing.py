@@ -159,3 +159,10 @@ def test_mapping_sent_to_blender_carries_unreal_slot_names(tmp_path):
     # the mapping entry is built from the export result's slot names
     r = {"name": "SM_X", "glb": "/o/SM_X.glb", "slot_names": ["MM_Base", "MM_Glow"]}
     assert _j.loads(_j.dumps(r))["slot_names"] == ["MM_Base", "MM_Glow"]
+
+
+def test_unreal_command_can_enable_plugins_for_the_run():
+    cmd = build_unreal_command(Path("/ue/x"), Path("/a/P.uproject"), Path("/s.py"), Path("/l.log"), ["PythonScriptPlugin"])
+    assert cmd[-1] == "-EnablePlugins=PythonScriptPlugin"
+    assert not any(c.startswith("-EnablePlugins") for c in
+                   build_unreal_command(Path("/ue/x"), Path("/a/P.uproject"), Path("/s.py"), Path("/l.log")))

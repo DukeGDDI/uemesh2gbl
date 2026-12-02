@@ -14,7 +14,7 @@ from ..core.pipeline import Callbacks
 class Worker(QThread):
     log = Signal(str)
     status = Signal(str, str, str)  # asset_path, status, message
-    verified = Signal(str, str)  # asset_path, "Verified"/"Mismatch"/...
+    verified = Signal(str, str, str)  # asset_path, "Verified"/"Warning"/"Mismatch", problems and notes
     progress = Signal(int, int)
     result = Signal(object)
     failed = Signal(str)
@@ -32,7 +32,7 @@ class Worker(QThread):
         cb = Callbacks(
             log=self.log.emit,
             status=lambda m, s, msg: self.status.emit(m.asset_path, s, msg),
-            verified=lambda m, v: self.verified.emit(m.asset_path, v.status.value),
+            verified=lambda m, v: self.verified.emit(m.asset_path, v.status.value, "\n".join(v.problems + v.notes)),
             progress=lambda d, t: self.progress.emit(d, t),
         )
         try:

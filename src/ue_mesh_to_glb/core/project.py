@@ -11,6 +11,9 @@ from pathlib import Path
 from .errors import ProjectError
 
 
+PYTHON_PLUGIN = "PythonScriptPlugin"
+
+
 @dataclass
 class Project:
     uproject: Path  # always absolute
@@ -27,7 +30,15 @@ class Project:
 
     @property
     def python_plugin_enabled(self) -> bool:
-        return self.plugins.get("PythonScriptPlugin", False)
+        return self.plugins.get(PYTHON_PLUGIN, False)
+
+    @property
+    def python_plugin_state(self) -> str:
+        """'enabled', 'absent' (not listed: the tool turns it on for its own Unreal run with -EnablePlugins),
+        or 'disabled' (listed with Enabled false: Unreal ignores -EnablePlugins, the .uproject must change)."""
+        if PYTHON_PLUGIN not in self.plugins:
+            return "absent"
+        return "enabled" if self.plugins[PYTHON_PLUGIN] else "disabled"
 
 
 def find_uproject(folder: str | Path) -> Path:
@@ -71,15 +82,50 @@ def load_project(folder: str | Path) -> Project:
 
 
 PYTHON_PLUGIN_HELP = (
-    "This project does not have the 'Python Editor Script Plugin' enabled, which the tool needs to talk to "
-    "Unreal. Open the project in Unreal, go to Edit > Plugins, enable 'Python Editor Script Plugin', restart, "
-    "and try again (or add {\"Name\": \"PythonScriptPlugin\", \"Enabled\": true} to the Plugins list in the .uproject)."
+    "This project explicitly disables the 'Python Editor Script Plugin', which the tool needs to talk to Unreal. "
+    "Use 'Enable in project...' in the app (or `ue-mesh-to-glb enable-python`), or in Unreal go to Edit > Plugins, "
+    "enable 'Python Editor Script Plugin' and restart."
 )
 
 
 def require_python_plugin(project: Project) -> None:
-    if not project.python_plugin_enabled:
+    """Only an explicitly disabled plugin stops us: an absent one is enabled for our own run on the command line."""
+    if project.python_plugin_state == "disabled":
         raise ProjectError(PYTHON_PLUGIN_HELP)
+
+
+def enable_python_plugin(project: Project) -> Path:
+    """Set PythonScriptPlugin to Enabled in the .uproject (as Unreal's Plugins window would), after copying the
+    original next to it. Other content is kept; the file is rewritten tab-indented, like Unreal writes it.
+    Returns the backup's path."""
+    path = project.uproject
+    raw = path.read_bytes()
+    bom = raw.startswith(b"\xef\xbb\xbf")
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise ProjectError(f"{path.name} is not valid JSON: {e}") from e
+    plugins = data.get("Plugins")
+    if not isinstance(plugins, list):
+        plugins = data["Plugins"] = []
+    entry = next((p for p in plugins if isinstance(p, dict) and p.get("Name") == PYTHON_PLUGIN), None)
+    if entry is None:
+        plugins.append({"Name": PYTHON_PLUGIN, "Enabled": True})
+    else:
+        entry["Enabled"] = True
+    backup = path.with_name(path.name + ".bak")
+    n = 1
+    while backup.exists():  # never overwrite an earlier backup
+        backup = path.with_name(f"{path.name}.bak{n}")
+        n += 1
+    try:
+        backup.write_bytes(raw)
+        text = json.dumps(data, indent="\t", ensure_ascii=False) + "\n"
+        path.write_bytes((b"\xef\xbb\xbf" if bom else b"") + text.encode("utf-8"))
+    except OSError as e:
+        raise ProjectError(f"Could not update {path}: {e}") from e
+    project.plugins[PYTHON_PLUGIN] = True
+    return backup
 
 
 def command_line_mentions_project(command_lines: str, uproject: Path) -> bool:

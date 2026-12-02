@@ -127,3 +127,40 @@ def test_process_listing_match():
     assert command_line_mentions_project(listing, Path("/Users/me/Proj/Proj.uproject"))
     assert not command_line_mentions_project(listing, Path("/Users/me/Other/Other.uproject"))
     assert not command_line_mentions_project("/bin/vim /Users/me/Proj/Proj.uproject", Path("/Users/me/Proj/Proj.uproject"))
+
+
+def test_python_plugin_states(tmp_path):
+    def state(doc):
+        return parse_uproject(make_project(tmp_path, doc)).python_plugin_state
+    assert state({"EngineAssociation": "5.7"}) == "absent"
+    assert state({"Plugins": [{"Name": "Other", "Enabled": True}]}) == "absent"
+    assert state({"Plugins": [{"Name": "PythonScriptPlugin", "Enabled": False}]}) == "disabled"
+    assert state({"Plugins": [{"Name": "PythonScriptPlugin", "Enabled": True}]}) == "enabled"
+    require_python_plugin(parse_uproject(make_project(tmp_path, {"EngineAssociation": "5.7"})))  # absent is fine
+
+
+def test_enable_python_plugin_edits_and_backs_up(tmp_path):
+    from ue_mesh_to_glb.core.project import enable_python_plugin
+    doc = {"FileVersion": 3, "EngineAssociation": "5.7", "Modules": [{"Name": "Game"}],
+           "Plugins": [{"Name": "Other", "Enabled": True}, {"Name": "PythonScriptPlugin", "Enabled": False}]}
+    path = make_project(tmp_path, doc)
+    original = path.read_bytes()
+    proj = parse_uproject(path)
+    backup = enable_python_plugin(proj)
+    assert backup.read_bytes() == original and backup.name.endswith(".uproject.bak")
+    new = json.loads(path.read_text())
+    assert new["Plugins"] == [{"Name": "Other", "Enabled": True}, {"Name": "PythonScriptPlugin", "Enabled": True}]
+    assert {k: v for k, v in new.items() if k != "Plugins"} == {k: v for k, v in doc.items() if k != "Plugins"}
+    assert proj.python_plugin_state == "enabled" and parse_uproject(path).python_plugin_state == "enabled"
+    # a second run keeps the first backup and makes another
+    assert enable_python_plugin(parse_uproject(path)).name.endswith(".bak1") and backup.read_bytes() == original
+
+
+def test_enable_python_plugin_adds_entry_and_keeps_bom(tmp_path):
+    from ue_mesh_to_glb.core.project import enable_python_plugin
+    p = tmp_path / "B.uproject"
+    p.write_bytes(b"\xef\xbb\xbf" + json.dumps({"EngineAssociation": "5.4"}).encode())
+    enable_python_plugin(parse_uproject(p))
+    raw = p.read_bytes()
+    assert raw.startswith(b"\xef\xbb\xbf")
+    assert json.loads(raw.decode("utf-8-sig"))["Plugins"] == [{"Name": "PythonScriptPlugin", "Enabled": True}]
