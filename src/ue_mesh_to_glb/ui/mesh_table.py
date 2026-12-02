@@ -202,6 +202,7 @@ class MeshFilter(QSortFilterProxyModel):
         super().__init__(parent)
         self.text = ""
         self.folder = ""  # "" = all; otherwise include this folder and its subfolders
+        self.predicate = None  # optional extra test on a MeshInfo (the Show filter)
         self.setSortRole(SORT_ROLE)
 
     def _begin(self) -> None:
@@ -224,8 +225,20 @@ class MeshFilter(QSortFilterProxyModel):
         self.folder = f
         self._end()
 
+    def set_predicate(self, fn) -> None:
+        self._begin()
+        self.predicate = fn
+        self._end()
+
+    def refilter(self) -> None:
+        """Re-run the filter (the Show filter depends on results and on files on disk)."""
+        self._begin()
+        self._end()
+
     def filterAcceptsRow(self, row, parent):
         m = self.sourceModel().meshes[row]
+        if self.predicate is not None and not self.predicate(m):
+            return False
         if self.text and self.text not in m.name.lower() and self.text not in m.asset_path.lower():
             return False
         if self.folder and not (m.folder == self.folder or m.folder.startswith(self.folder + "/")):
