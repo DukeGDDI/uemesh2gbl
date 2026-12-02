@@ -69,7 +69,7 @@
     <div>2 · Process and evaluation</div>
     <div>3 · Reflection</div>
     <div>4 · Credits and contributions</div>
-    <div>5 · Continued midterm</div>
+    <div>5 · Continued midterm and side quest</div>
     <div>6 · AI use statement</div>
   </div>
 </div>
@@ -379,8 +379,18 @@ me.materials.clear()                                                  <span clas
 </ul>
 
 <!-- ============================================================ 5 MIDTERM -->
-<h2 style="margin-top:16pt">5 · Continued midterm</h2>
-<p><b>Not applicable.</b> This is a new final project, not a continuation of a midterm, as declared in the Checkpoint 1 scope lock. Before-and-after evidence of the improvements since Checkpoint 1 is in section 2.</p>
+<h2 style="margin-top:16pt">5 · Continued midterm and side quest</h2>
+<p>This project continues my Checkpoint 1 submission, which replaced my midterm, and has been substantially extended since. Before-and-after evidence of those improvements is in section 2: the redesigned window, the 3D preview, projects, and a second real Unreal project.</p>
+<p><b>Side quest:</b> completion is documented in the separate <b>Sidequests.pdf</b> (<code>docs/Sidequests.pdf</code>). It rates the project against all eight side-quest options, with evidence for each:</p>
+<table>
+  <tr><th style="width:34%">Quest</th><th style="width:11%">Status</th><th>Evidence (Sidequests.pdf section)</th></tr>
+  <tr><td>Add automated validation</td><td><span class="tag t-ok">Met</span></td><td>The GLB checker on a valid file, four deliberately broken files and two edge cases (1)</td></tr>
+  <tr><td>Add batch processing</td><td><span class="tag t-ok">Met</span></td><td>264 meshes in one run, invalid inputs rejected, failures reported per mesh (2)</td></tr>
+  <tr><td>Make it reusable</td><td><span class="tag t-ok">Met</span></td><td>Configurable controls, shown on two different Unreal projects (3)</td></tr>
+  <tr><td>Integrate into your capstone</td><td><span class="tag t-ok">Met</span></td><td>Models for the D6scend Maze editor's Preview component and its Three.js version (4)</td></tr>
+  <tr><td>Improve usability</td><td><span class="tag t-ok">Met</span></td><td>Fellow Gen AI students, before and after the redesign (5)</td></tr>
+  <tr><td>Publish an asset or tool</td><td><span class="tag t-ok">Met</span></td><td>Public repository: github.com/DukeGDDI/uemesh2gbl (6)</td></tr>
+</table>
 
 <!-- ============================================================ 6 AI -->
 <h2 style="margin-top:16pt">6 · AI use statement</h2>
@@ -391,7 +401,7 @@ me.materials.clear()                                                  <span clas
   <li>Wrote the tests, the README, the scripted demo-video tooling, and the commit messages, which carry a co-author line.</li>
   <li>Ran the test suite and, with my approval for each, the real Unreal and Blender exports.</li>
   <li>Investigated the Nanite size difference with a probe script.</li>
-  <li>Drafted this breakdown, including its screenshots (taken from the real app on a copy of the BlindWolf project) and charts (drawn from the tool's recorded results).</li>
+  <li>Drafted this breakdown and Sidequests.pdf, including their screenshots (taken from the real app on a copy of the BlindWolf project), charts (drawn from the tool's recorded results) and the checker demonstration on deliberately broken files. I supplied the facts about the capstone, the usability testing and the repository.</li>
 </ul>
 <p><b>What I did:</b> I defined the problem and wrote the specification. I made the design and scope decisions listed in section 1, approved every real engine run, chose the test projects, reviewed the results and the text, and decided what to fix and what to document as a limitation.</p>
 <p><b>Verification:</b> every number in this document comes from the tool's own output, saved in the project files, or from the test runner. I can explain and demonstrate each part of the submitted work, and I am responsible for it.</p>
